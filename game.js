@@ -104,7 +104,7 @@ async function show(ev, my) {
 async function act(a) {
   if (busy || !G) return false; const ev = Rules.apply(G, a); if (!ev) return false;
   timers.forEach(clearTimeout); timers = []; busy = true; const my = run; save(); S.dim = false; sel = -1; S.hover = -1; ui();
-  for (const e of ev) { await show(e, my); if (my !== run) return true; }
+  for (const e of ev) { try { await show(e, my); } catch (err) { console.error(err); if (my === run) { restore(); break; } } if (my !== run) return true; } // if a movement fails, set the table straight and play on
   busy = false; next(); return true;
 }
 const later = (ms, fn) => { const my = run; timers.push(setTimeout(() => { if (my === run && !busy) fn(); }, ms)); };
@@ -117,10 +117,10 @@ function next() {
   }
   if (G.turn) {
     const p = G.turn, slow = x >= 0 ? 2700 : 0;
-    later(Math.max(slow, (calm ? 500 : 720) + Math.random() * 750), async () => {
+    const my = run; later(Math.max(slow, (calm ? 500 : 720) + Math.random() * 750), async () => {
       const m = Rules.bot(G, p, lv), h = G.hands[p];
-      if (m.t === 'play' && h.length === 2 && Math.random() > Math.max(.02, [.38, .2, .09][lv] + bot(p).c.forget)) { await act({ t: 'call', p }); return; }
-      act(m);
+      if (m.t === 'play' && h.length === 2 && !G.called[p] && Math.random() > Math.max(.02, [.38, .2, .09][lv] + bot(p).c.forget)) { if (await act({ t: 'call', p })) return; }
+      if (!await act(m) && !busy && my === run) later(400, next); // never leave the table waiting
     });
   }
 }

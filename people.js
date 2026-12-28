@@ -90,7 +90,7 @@ class Person {
   talk(s) { this.talkT = s; }
 
   /* ---------- the right hand: a list of moves, each ends with a callback ---------- */
-  move(steps) { return new Promise(ok => { this.path = { steps, i: 0, t: 0, from: this.wR < .05 ? null : { p: this.hand.p.clone(), q: this.hand.q.clone() }, ok }; }); }
+  move(steps) { this.path?.ok(); return new Promise(ok => { this.path = { steps, i: 0, t: 0, from: this.wR < .05 ? null : { p: this.hand.p.clone(), q: this.hand.q.clone() }, ok }; }); }
   // a hand frame from finger direction and palm direction, both in the person's space
   frame(f, palm) { const x = f.clone().normalize(), z = V(0, 0, 0).crossVectors(x, palm).normalize(), y = V(0, 0, 0).crossVectors(z, x); return Q().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z)); }
   at(grip, q) { return { p: grip.clone().sub(this.gripAt.clone().applyQuaternion(q)), q }; }
