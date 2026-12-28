@@ -1,0 +1,4 @@
+// test helper, not loaded by the game: freeze time and look at one person up close
+window.probe = (p, o = {}) => { const S = Stage, a = S.seats[p].a; S.R.setAnimationLoop(null); document.querySelectorAll('.tag,.bub,#bar,#top,#menu,#toast').forEach(e => e.style.visibility = 'hidden');
+  const h = a.g.localToWorld(new THREE.Vector3(...(o.at || [0, 1.1, .1]))), c = a.g.localToWorld(new THREE.Vector3(...(o.from || [.35, 1.35, 1.1]))); const keep = [S.camHome, S.lookAt]; S.camHome = c; S.lookAt = h; S.cam.clearViewOffset(); S.cam.fov = o.fov || 32; S.cam.updateProjectionMatrix(); const hv = S.hand; for (let i = 0; i < (o.n || 1); i++) S.frame(o.dt || .0001); S.camHome = keep[0]; S.lookAt = keep[1]; };
+window.unprobe = () => { const S = Stage; document.querySelectorAll('.tag,.bub,#bar,#top,#menu,#toast').forEach(e => e.style.visibility = ''); S.resize(); S.R.setAnimationLoop(() => { S.frame(); }); };

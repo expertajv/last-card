@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+__pycache__/
+# 590 MB of original downloads; only the scripts that fetch and convert them are kept
+source/*
+!source/get.py
+!source/tools/
+!source/dev/
