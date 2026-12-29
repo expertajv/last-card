@@ -16,6 +16,7 @@ A realistic 3D colour-and-number card game at a round table, played in the brows
 | `check.js` | `node check.js` plays thousands of bot games and checks the rules |
 | `check-flow.js` | `node check-flow.js` plays whole matches through `game.js` and fails if one gets stuck |
 | `online.js` | Playing with friends (beta): accounts, tables and invite links |
+| `voice.js` | Talking at an online table: voices go straight between the players' browsers and move their characters' lips |
 | `server/` | The online table: the database setup (`.sql`) and the server that deals and checks every move. `node server/build.js` packs it with `rules.js` into `function.js`, a Supabase Edge Function named `table` |
 | `check-online.js` | `node check-online.js` plays simulated online matches and checks that nobody is sent another player's cards |
 | `assets/` | Converted models, motion and textures |
@@ -23,7 +24,7 @@ A realistic 3D colour-and-number card game at a round table, played in the brows
 
 ## Next
 
-Voice chat at the online table, with each player's voice coming from their character.
+Smoother reconnecting when somebody drops out, and a free relay for networks that block direct calls.
 
 ## Credits
 

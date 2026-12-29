@@ -291,5 +291,5 @@ async function start(d) {
   $('load').remove(); if (d && d.G) begin(d.G, d.cast || opt.cast); else menu();
 }
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ G: G && $('menu').hidden ? G : null, cast: sat.split(',') })); hot?.ready ? hot.ready(start) : start(hot?.data);
-window.LastCard = { online: { start: netStart, push: netPush, end() { if (net) { netEnd(); idle().then(menu); } }, get on() { return net; }, nudge() { if (net?.last && !busy) { net.last.wait = 2600; net.last.at = performance.now(); netWait(); } } }, get G() { return G; }, act, begin, get busy() { return busy; }, opt };
+window.LastCard = { online: { toast, actor(id) { const p = net?.last ? net.last.people.findIndex(x => x.id === id) : -1; return p > 0 ? bot(p) : null; }, start: netStart, push: netPush, end() { if (net) { netEnd(); idle().then(menu); } }, get on() { return net; }, nudge() { if (net?.last && !busy) { net.last.wait = 2600; net.last.at = performance.now(); netWait(); } } }, get G() { return G; }, act, begin, get busy() { return busy; }, opt };
 }

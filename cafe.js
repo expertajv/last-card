@@ -97,7 +97,7 @@ function pump() {
 }
 function mix() { if (!AC) return; const on = set.sound && set.music; bus.gain.cancelScheduledValues(AC.currentTime); bus.gain.setTargetAtTime(on ? LEVEL : 0, AC.currentTime, on ? .9 : .12); if (on) pump(); }
 window.Cafe = {
-  line, say, hush, people, level, get music() { return { parts: parts.map(p => p.duration), slot, playing: src.length, state: AC?.state, parts_: parts }; }, FIRST, SAY, fillIn, set: o => { const was = set.lang; Object.assign(set, o); if (!set.sound || !set.voice || was !== set.lang) hush(); if (was !== set.lang) people(seated); mix(); },
+  line, say, hush, people, level, duck, get music() { return { parts: parts.map(p => p.duration), slot, playing: src.length, state: AC?.state, parts_: parts }; }, FIRST, SAY, fillIn, set: o => { const was = set.lang; Object.assign(set, o); if (!set.sound || !set.voice || was !== set.lang) hush(); if (was !== set.lang) people(seated); mix(); },
   get talking() { return !!cur; }, get voices() { return Object.keys(clips).filter(k => clips[k].buf); },
   start(ac) { if (AC || !ac) return; AC = ac; meter = ac.createAnalyser(); meter.fftSize = 1024; meter.smoothingTimeConstant = 0; wave = new Float32Array(1024); meter.connect(ac.destination); unpackVoices(); bus = ac.createGain(); bus.gain.value = 0; duckG = ac.createGain(); duckG.connect(bus).connect(ac.destination); setInterval(pump, 700); ac.addEventListener('statechange', mix); mix(); },
 };

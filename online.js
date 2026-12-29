@@ -23,7 +23,7 @@ const sync = () => room?.status === 'playing' && server('sync').then(heard).catc
 const ask = async (fn, args) => { const { data, error } = await db.rpc(fn, args); if (error) throw error; return data; };
 
 /* ---------- the panel ---------- */
-function show(title, ...kids) { const note = el('p', { className: 'note' }); note.setAttribute('role', 'alert'); box.replaceChildren(el('h2', { textContent: title }), ...kids.flat().filter(Boolean), note); box.note = note; box.querySelector('input,button')?.focus({ preventScroll: true }); }
+function show(title, ...kids) { const note = el('p', { className: 'note' }); note.setAttribute('role', 'alert'); box.replaceChildren(el('h2', { textContent: title }), ...kids.flat().filter(Boolean), note); box.note = note; (box.querySelector('input:not([type=checkbox])') || box.querySelector('.hot') || box.querySelector('button'))?.focus({ preventScroll: true }); }
 const tell = (t, good) => { box.note.textContent = t; box.note.classList.toggle('good', !!good); };
 const busy = async (b, f) => { if (b.disabled) return; b.disabled = true; tell(''); try { await f(); } catch (e) { console.warn(e); tell(why(e)); } finally { b.disabled = false; } };
 const btn = (t, f, hot) => { const b = el('button', { type: 'button', textContent: t, className: hot ? 'hot' : '' }); b.onclick = () => busy(b, f); return b; };
@@ -48,24 +48,30 @@ function startView() {
   show(`Hello, ${me.name}`, form(() => join(code.value), 'Join a table', a), el('hr'), el('fieldset', {}, el('legend', { textContent: 'Seats at a new table' }), seg), row(btn('Create a table', async () => enter(await ask('make_room', { room_size: size, room_opts: { stack: o.stack, until: o.until, sevenZero: o.seven, goal: o.goal } })), true)),
     el('p', { className: 'small', textContent: 'It uses the house rules and points from the main menu.' }), row(btn('Character', meView), btn('Sign out', signOut), btn('Back', () => close())));
 }
-function roomView() {
+const voiceBits = s => { // is this person's mic on, and a button to stop hearing them
+  const t = el('span', { className: 'v' }), b = el('button', { type: 'button', on: () => window.Voice.quiet(s.player) }), draw = () => { const v = window.Voice.look(s.player); b.hidden = !v; if (!v) return; t.textContent = v.bad ? 'voice can’t connect' : v.mic ? (v.talking ? 'talking' : 'mic on') : ''; b.textContent = v.quiet ? 'Unmute' : 'Mute'; b.setAttribute('aria-label', b.textContent + ' ' + s.name); t.closest('li')?.classList.toggle('talk', v.talking); };
+  const f = document.createDocumentFragment(); f.append(t, b); draws.push(draw); draw(); return f;
+};
+const micBtn = () => { const b = el('button', { type: 'button', on: () => window.Voice.toggle() }), draw = () => { b.textContent = window.Voice.asking ? 'Allow the microphone in your browser' : window.Voice.on ? 'Turn my microphone off' : 'Turn my microphone on'; }; draws.push(draw); draw(); return b; };
+let draws = []; window.Voice.changed = () => { if (up) draws.forEach(f => f()); };
+function roomView() { draws = [];
   const uid = room.uid, link = location.origin + location.pathname + '?table=' + room.code, list = el('ul', { className: 'seats' });
-  for (let i = 0; i < room.size; i++) { const s = room.seats.find(x => x.seat === i); list.append(el('li', { className: s ? 'on' : '' }, el('b', { textContent: s ? s.name : 'Empty chair' }), el('span', { textContent: s ? [LOOKS.find(l => l[0] === s.look)?.[1], s.player === room.host && 'host', s.player === uid && 'you'].filter(Boolean).join(', ') : '' }))); }
-  show('Your table', el('p', { className: 'big codebig', textContent: room.code }), list, row(btn('Copy invite link', async () => { try { await navigator.clipboard.writeText(link); tell('Link copied. Send it to your friends.', true); } catch { tell(link, true); } }, true)),
+  for (let i = 0; i < room.size; i++) { const s = room.seats.find(x => x.seat === i); list.append(el('li', { className: s ? 'on' : '' }, el('b', { textContent: s ? s.name : 'Empty chair' }), el('span', { textContent: s ? [LOOKS.find(l => l[0] === s.look)?.[1], s.player === room.host && 'host', s.player === uid && 'you'].filter(Boolean).join(', ') : '' }), s && s.player !== uid ? voiceBits(s) : null)); }
+  show('Your table', el('p', { className: 'big codebig', textContent: room.code }), list, el('div', { className: 'row' }, micBtn()), el('p', { className: 'small', textContent: 'Everyone at this table can hear you while your mic is on. Voices go straight between your devices, which can see each other’s internet address. Nothing is recorded.' }), row(btn('Copy invite link', async () => { try { await navigator.clipboard.writeText(link); tell('Link copied. Send it to your friends.', true); } catch { tell(link, true); } }, true)),
     room.status === 'playing' ? row(btn('Back to the game', async () => { if (Game().on) close(false); else heard(await server('sync')); }, true)) : room.host === uid ? el('div', {}, room.seats.length < room.size && el('label', { className: 'sw' }, el('input', { type: 'checkbox', checked: fill, onchange: e => { fill = e.target.checked; } }), el('span', { textContent: 'Fill empty chairs' }), el('i'), el('small', { textContent: 'Computer players take the seats nobody is in' })), row(btn('Deal the cards', async () => heard(await server('start', { fill })), true))) : el('p', { textContent: `Waiting for ${room.seats.find(s => s.player === room.host)?.name || 'the host'} to deal.` }),
     row(btn('Leave table', async () => { await drop(); await ask('leave_room'); Game().end(); await home(); }), btn('Close', () => { if (Game().on && room.status !== 'playing') Game().end(); close(); })));
 }
 
 /* ---------- account and table ---------- */
-async function drop() { const l = [line, mine]; line = mine = room = null; for (const c of l) if (c) await db.removeChannel(c); }
+async function drop() { const l = [line, mine]; line = mine = room = null; window.Voice.stop(); for (const c of l) if (c) await db.removeChannel(c); }
 async function signOut() { await drop(); Game().end(); if (me?.room) await ask('leave_room').catch(() => {}); await db.auth.signOut({ scope: 'local' }); me = null; signView(false); }
 async function join(code) { const r = await ask('join_room', { room_code: code }); wanted = ''; await enter(r); }
 async function enter(r) {
-  const { data: { session } } = await db.auth.getSession(), uid = session.user.id; if (room?.code !== r.code) await drop(); room = { ...r, uid }; roomView(); if (line) return;
+  const { data: { session } } = await db.auth.getSession(), uid = session.user.id; if (room?.code !== r.code) await drop(); room = { ...r, uid }; window.Voice.start(uid, (recipient, say) => ask('voice_note', { recipient, say }), t => up ? tell(t) : Game().toast(t, 3200)); window.Voice.people(room.seats); roomView(); if (line) return;
   await db.realtime.setAuth(); const code = r.code; // it keeps the sign-in fresh by itself
-  mine = db.channel('me:' + uid, { config: { private: true } }).on('broadcast', { event: 'game' }, ({ payload }) => heard(payload)); mine.subscribe(st => { if (st === 'SUBSCRIBED') sync(); }); // your own cards, on a line only you can hear
-  line = db.channel('room:' + code, { config: { private: true } }).on('broadcast', { event: 'room' }, ({ payload }) => { if (room?.code === code && payload.room) { const left = payload.room.seats.length < room.seats.length; room = { ...payload.room, uid }; if (up && box.querySelector('.codebig')) roomView(); if (left && Game().on) Game().nudge(); } });
-  let first = true; line.subscribe(async st => { if (st !== 'SUBSCRIBED') { if (st === 'CHANNEL_ERROR' && up) tell('Live updates dropped. Reconnecting.'); return; } if (first) { first = false; } const now = await ask('join_room', { room_code: code }).catch(() => null); if (now && room?.code === code) { room = { ...now, uid }; if (up && box.querySelector('.codebig')) roomView(); sync(); } }); // catch anything missed while connecting
+  mine = db.channel('me:' + uid, { config: { private: true } }).on('broadcast', { event: 'game' }, ({ payload }) => heard(payload)).on('broadcast', { event: 'voice' }, ({ payload }) => { if (room?.code === payload?.code) window.Voice.heard(payload); }); let met = false; mine.subscribe(st => { if (st !== 'SUBSCRIBED') return; sync(); if (met) window.Voice.again(); else { met = true; window.Voice.hello(); } }); // your own cards, on a line only you can hear
+  line = db.channel('room:' + code, { config: { private: true } }).on('broadcast', { event: 'room' }, ({ payload }) => { if (room?.code === code && payload.room) { const left = payload.room.seats.length < room.seats.length; room = { ...payload.room, uid }; window.Voice.people(room.seats); if (up && box.querySelector('.codebig')) roomView(); if (left && Game().on) Game().nudge(); } });
+  let first = true; line.subscribe(async st => { if (st !== 'SUBSCRIBED') { if (st === 'CHANNEL_ERROR' && up) tell('Live updates dropped. Reconnecting.'); return; } if (first) { first = false; } const now = await ask('join_room', { room_code: code }).catch(() => null); if (now && room?.code === code) { room = { ...now, uid }; window.Voice.people(room.seats); if (up && box.querySelector('.codebig')) roomView(); sync(); } }); // catch anything missed while connecting
 }
 async function home() {
   const { data: { session } } = await db.auth.getSession(); if (!session) { signView(!localStorage.getItem('last-card-seen')); return; } try { localStorage.setItem('last-card-seen', 1); } catch {}
@@ -77,7 +83,7 @@ async function open() {
 }
 function close(back = true) { up = false; box.parentNode.hidden = true; if (back) document.getElementById('net').focus({ preventScroll: true }); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
-document.getElementById('net').onclick = open; window.Online = { get open() { return up; }, open_() { if (Game().on && room?.status !== 'playing') Game().end(); if (box && room) { box.parentNode.hidden = false; up = true; roomView(); } else open(); } };
+document.getElementById('mic').onclick = () => window.Voice.toggle(); document.getElementById('net').onclick = open; window.Online = { get open() { return up; }, open_() { if (Game().on && room?.status !== 'playing') Game().end(); if (box && room) { box.parentNode.hidden = false; up = true; roomView(); } else open(); } };
 addEventListener('keydown', e => { if (up) { e.stopImmediatePropagation(); if (e.key === 'Escape') close(); } }, true);
 { const c = new URLSearchParams(location.search).get('table'); if (/^[a-z2-9]{5}$/i.test(c || '')) { wanted = c.toUpperCase(); history.replaceState(null, '', location.pathname); open(); } }
 }

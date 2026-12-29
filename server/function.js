@@ -247,7 +247,7 @@ function makeTable(Rules, random) {
     });
   }
   function message(room, G, v, ev, me, wait) {
-    const n = G.n; return { game: { code: room.code, v, id: G.id, rank: G.people.slice(0, me).filter(x => x.id).length, wait, ev: events(G, ev, me), view: view(G, me), people: G.people.map((_, i) => { const p = (i + me) % n, x = G.people[p]; return { name: x.name, look: x.look, bot: !x.id, gone: !!x.id && !here(room, G, p) }; }) } };
+    const n = G.n; return { game: { code: room.code, v, id: G.id, rank: G.people.slice(0, me).filter(x => x.id).length, wait, ev: events(G, ev, me), view: view(G, me), people: G.people.map((_, i) => { const p = (i + me) % n, x = G.people[p]; return { id: x.id, name: x.name, look: x.look, bot: !x.id, gone: !!x.id && !here(room, G, p) }; }) } };
   }
 
   function start(room, uid, fill) {

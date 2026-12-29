@@ -11,7 +11,7 @@ async function match(seed) {
     if (!m?.game || !game) return m; sent++; const g = m.game, st = game.state, me = st.people.findIndex(x => x.id === to), v = g.view, seen = new Set([...v.pile, ...v.hands[0]]);
     if (v.hands.slice(1).some(h => typeof h !== 'number') || typeof v.deck !== 'number' || v.rng !== undefined || (v.phase === 'play' && v.open)) leaks++;
     if (v.hands[0].some(c => typeof c !== 'number')) leaks++; for (const e of g.ev) { if (e.t === 'draw' && e.p && e.ids) leaks++; if (e.t === 'mayplay' && e.p) leaks++; }
-    if (g.v === game.v && JSON.stringify(v.hands[0]) !== JSON.stringify(st.hands[me])) leaks++; if (/"id":"u\d"/.test(JSON.stringify(m))) leaks++; return m;
+    if (g.v === game.v && JSON.stringify(v.hands[0]) !== JSON.stringify(st.hands[me])) leaks++; if (/"u\d"/.test(JSON.stringify({ ...g, people: 0 })) || g.people.some(x => x.bot !== !x.id)) leaks++; /* ids belong only in the list of people, which the seat list shows anyway */ return m;
   };
   const db = { load: async () => { await nap(10 + random() * 40); return copy({ room, game: game && { v: game.v, state: game.state, wait: game.wait, since: now - game.at } }); },
     save: async (c, old, state, wait, status, msgs) => { await nap(10 + random() * 40); if ((game?.v || 0) !== old) { clash++; return false; } game = { v: old + 1, state: copy(state), wait, at: now }; room.status = status; msgs.forEach(m => { audit(m.to, m.body); const b = copy(m.body); later(() => C[+m.to[1]]?.hear(b), 30 + random() * 400); }); return true; } };

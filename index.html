@@ -24,6 +24,7 @@ button.hot{background:var(--coral);color:#2a0d08;box-shadow:0 4px 0 #a93a24}butt
 #bar>*{pointer-events:auto}
 #say{background:#1c1411e8;border-radius:14px;padding:11px 18px;font-weight:700;pointer-events:none;text-align:center}
 .tag{position:fixed;left:0;top:0;pointer-events:none;display:flex;align-items:center;gap:8px;background:#1c1411e8;border-radius:99px;padding:4px 5px 4px 13px;font-weight:700;font-size:15px;white-space:nowrap;will-change:transform}
+#top .live{background:linear-gradient(0deg,#2f8f5b calc(var(--lv,0)*100%),#1f5e3c 0);color:#fff}.tag.mic::before{content:"";width:9px;height:9px;border-radius:50%;background:#58c98a;flex:none}.tag.talk{box-shadow:0 0 0 3px #58c98a}
 .beta{background:var(--yellow);color:var(--ink);border-radius:99px;padding:2px 8px;margin-left:6px;font-size:12px;font-weight:800;vertical-align:middle}
 .tag b{background:var(--cream);color:var(--ink);border-radius:99px;min-width:27px;height:27px;display:grid;place-items:center;padding:0 6px;font-weight:800}
 .tag.on{background:var(--yellow);color:var(--ink)}.tag.away{opacity:.6}.tag.low b{background:var(--red);color:#fff}
@@ -64,7 +65,7 @@ label.fld:has(input:focus-visible){outline:0}.fld input:focus{outline:0;border-c
 .net button{width:100%}.net{margin-bottom:16px}#v-net .row{margin-bottom:12px}#v-net .row button{padding:0 14px}#v-net hr{border:0;border-top:1px solid #46382f;margin:4px 0 16px}
 .panel p.note{margin:0;min-height:1.45em;color:#ffb09e;font-weight:700;overflow-wrap:anywhere}.panel p.note.good{color:#8fe0b4}.panel p.small{font-size:14px}
 .panel p.codebig{font-size:54px;letter-spacing:.12em;color:var(--yellow);text-align:center;margin:0 0 14px;user-select:text;-webkit-user-select:text}
-.seats{list-style:none;margin:0 0 18px;padding:0}.seats li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #46382f;color:#a89888}.seats li.on{color:var(--cream)}.seats b{font-weight:700}
+.seats{list-style:none;margin:0 0 18px;padding:0}.seats li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #46382f;color:#a89888}.seats li.on{color:var(--cream)}.seats b{font-weight:700}.seats li{align-items:center}.seats .v{margin-left:auto;text-align:right}.seats button{min-height:36px;padding:0 12px;font-size:14px;box-shadow:none}.seats li.talk b{color:var(--yellow)}
 dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:9px 14px}dt{font-weight:800;color:var(--yellow)}dd{margin:0}
 #load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#231a14;gap:10px;padding:20px}#load h1{font-size:52px}
 @media(max-width:700px),(max-aspect-ratio:4/5){#menu{left:14px;right:14px;width:auto;top:auto;bottom:calc(14px + var(--sb));transform:none;max-height:66%;padding:20px}#menu h1{font-size:40px}#menu .row{bottom:-20px;margin:0 -20px -20px;padding:12px 20px 20px}#toast{-webkit-text-stroke-width:8px}.tag{font-size:14px;padding-left:10px;gap:6px}#due{font-size:42px}#say{font-size:15px;padding:9px 14px}}
@@ -84,7 +85,7 @@ dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:9px 14px}dt{f
   <button id="call" class="hot" hidden>Last card!</button>
   <button id="catch" class="hot" hidden>Catch!</button>
 </div>
-<div id="top"><button id="snd" aria-pressed="true">Sound on</button><button id="open" hidden>Menu</button></div>
+<div id="top"><button id="mic" aria-pressed="false" aria-label="Microphone" hidden>Mic off</button><button id="snd" aria-pressed="true">Sound on</button><button id="open" hidden>Menu</button></div>
 
 <form id="menu" class="panel" hidden>
   <h1>Last Card</h1>
@@ -123,6 +124,7 @@ dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:9px 14px}dt{f
 <script src="scene.js"></script>
 <script src="cafe.js"></script>
 <script src="game.js"></script>
+<script src="voice.js"></script>
 <script src="online.js"></script>
 </body>
 </html>
