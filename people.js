@@ -19,7 +19,7 @@ const pic = async (url, srgb, an = 8, flip = true) => {
   const type = /webp$/.test(url) ? 'image/webp' : 'image/jpeg', b = await bytes(url), img = await createImageBitmap(new Blob([b], { type }), { imageOrientation: flip ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const t = new T.Texture(img); t.flipY = false; t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = an; t.wrapS = t.wrapT = T.RepeatWrapping; t.needsUpdate = true; fresh.push(t); return t;
 };
-async function upload(R) { let t = performance.now(); while (fresh.length) { const x = fresh.pop(); R.initTexture(x); if (performance.now() - t > 30) { await new Promise(r => setTimeout(r, 0)); t = performance.now(); } } }
+async function upload(R) { let t = performance.now(); while (fresh.length) { const x = fresh.pop(); R.initTexture(x); x.image.close?.(); /* the graphics card has it now: do not keep a second copy */ if (performance.now() - t > 30) { await new Promise(r => setTimeout(r, 0)); t = performance.now(); } } }
 
 const CALM = { m: [['neutral_01', 0, 22], ['neutral_01', 22, 45], ['waiting_01', 15.6, 22.4]], f: [['neutral_01', 0, 26], ['waiting_01', 0, 25], ['relaxed_01', 17.6, 27.4]] };
 let clips = null; // motion capture, shared by everyone
@@ -47,13 +47,28 @@ function skin(o, kind) { // the photo textures come with a shine map; turn it in
   m.customProgramCacheKey = () => 'skin-' + kind; return m;
 }
 
+// a fuller hourglass figure: narrower waist, rounder hips and chest, in the same clothes. Works on the standing body, in metres
+function curves(m) {
+  const P = m.get('pos'), N = m.get('nor'), I = m.get('idx'), si = m.get('si'), sw = m.get('sw'), nv = P.length / 3, torso = m.bones.map(b => /^(Bip01|Pelvis|Spine\d?|[LR]_Thigh)$/.test(b.n)), bell = (v, c, w) => Math.exp(-(((v - c) / w) ** 2));
+  const id = new Uint32Array(nv), at = new Map(); for (let i = 0; i < nv; i++) { const k = [0, 1, 2].map(j => Math.round(P[i * 3 + j] * 1e4)).join(); if (!at.has(k)) at.set(k, i); id[i] = at.get(k); } // seams share a point
+  const facing = () => { const o = new Float32Array(nv * 3), a = V(0, 0, 0), b = V(0, 0, 0), c = V(0, 0, 0); for (let i = 0; i < I.length; i += 3) { a.fromArray(P, I[i] * 3); b.fromArray(P, I[i + 1] * 3).sub(a); c.fromArray(P, I[i + 2] * 3).sub(a); b.cross(c); for (let j = 0; j < 3; j++) { const k = id[I[i + j]] * 3; o[k] += b.x; o[k + 1] += b.y; o[k + 2] += b.z; } } for (let i = 0; i < nv; i++) { a.fromArray(o, i * 3).normalize().toArray(o, i * 3); } return o; };
+  const was = facing(), moved = new Uint8Array(nv);
+  for (let i = 0; i < nv; i++) {
+    let w = 0, all = 0; for (let j = 0; j < 4; j++) { const q = sw[i * 4 + j]; all += q; if (torso[si[i * 4 + j]]) w += q; } w /= all || 1; if (w < .01) continue;
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], waist = bell(y, 1.11, .075), hip = bell(y, .92, .1), bust = bell(y, 1.27, .06); moved[i] = 1;
+    P[i * 3] = x * (1 + w * (-.19 * waist + .2 * hip + .06 * bust)); P[i * 3 + 2] = z * (1 + w * (-.13 * waist + .16 * hip)) + (z > 0 ? w * .042 * bust * bell(Math.abs(x), .075, .06) * Math.min(1, z / .05) : 0);
+  }
+  const now = facing(), n = V(0, 0, 0); for (let i = 0; i < nv; i++) if (moved[i]) { const k = id[i] * 3; n.set(N[i * 4] / 127 + now[k] - was[k], N[i * 4 + 1] / 127 + now[k + 1] - was[k + 1], N[i * 4 + 2] / 127 + now[k + 2] - was[k + 2]).normalize(); N[i * 4] = Math.round(n.x * 127); N[i * 4 + 1] = Math.round(n.y * 127); N[i * 4 + 2] = Math.round(n.z * 127); }
+}
+
 async function loadPerson(key, dir, tick) {
   const f = n => pic(`${dir}${key}-${n}`, !/-[ns]\./.test(n)).then(t => (tick(), t));
   const [m, head, headN, headS, body, bodyN, bodyS, hair] = await Promise.all([unpack(`${dir}${key}.json`).then(m => (tick(), m)), f('head.jpg'), f('head-n.jpg'), f('head-s.jpg'), f('body.jpg'), f('body-n.jpg'), f('body-s.jpg'), f('hair.webp')]);
+  if (key === 'maya' || key === 'elena') curves(m);
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(m.get('pos'), 3)); g.setAttribute('normal', new T.BufferAttribute(m.get('nor'), 4, true)); g.setAttribute('uv', new T.BufferAttribute(m.get('uv'), 2));
   { const n = m.get('nor'), a = new Float32Array(n.length / 4 * 3); for (let i = 0; i < n.length / 4; i++) for (let j = 0; j < 3; j++) a[i * 3 + j] = n[i * 4 + j] / 127; g.setAttribute('normal', new T.BufferAttribute(a, 3)); }
   g.setAttribute('skinIndex', new T.BufferAttribute(m.get('si'), 4)); g.setAttribute('skinWeight', new T.BufferAttribute(m.get('sw'), 4, true)); g.setIndex(new T.BufferAttribute(m.get('idx'), 1));
-  let s = 0; m.groups.forEach((n, i) => { g.addGroup(s, n, i); s += n; }); g.addGroup(s - m.groups[2], m.groups[2], 3); // hair again, for its soft edges
+  let s = 0; m.groups.forEach((n, i) => { g.addGroup(s, n, i); s += n; }); g.addGroup(s - m.groups[2], m.groups[2], 3); // hair again, for its soft edges (not Arthur's: on his cropped sides it shows as a see-through panel)
   const nv = g.attributes.position.count; g.morphTargetsRelative = true;
   g.morphAttributes.position = m.morphs.map(k => { const a = new Float32Array(nv * 3), i = m.get('mi_' + k), d = m.get('md_' + k); for (let j = 0; j < i.length; j++) for (let c = 0; c < 3; c++) a[i[j] * 3 + c] = d[j * 3 + c] * 1e-5; const b = new T.BufferAttribute(a, 3); b.name = k; return b; });
   { // hair is made of flat strips: light it as one rounded shape, not strip by strip
@@ -61,7 +76,7 @@ async function loadPerson(key, dir, tick) {
     const v = V(0, 0, 0), n = V(0, 0, 0), seen = new Set(); for (let i = s - m.groups[2]; i < s; i++) { const j = I[i]; if (seen.has(j)) continue; seen.add(j); v.fromBufferAttribute(P, j).sub(c).normalize(); n.fromBufferAttribute(N, j); if (n.dot(v) < 0) n.negate(); n.lerp(v, .8).normalize(); N.setXYZ(j, n.x, n.y, n.z); }
   }
   const strands = o => { const h = new T.MeshStandardMaterial({ map: hair, side: T.DoubleSide, roughness: .6, envMapIntensity: .8, ...o }); h.onBeforeCompile = x => { x.fragmentShader = x.fragmentShader.replace('#include <normal_fragment_begin>', T.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); }; h.customProgramCacheKey = () => 'hair'; return h; };
-  const mats = [skin({ map: body, n: bodyN, s: bodyS }, 'body'), skin({ map: head, n: headN, s: headS }, 'head'), strands({ alphaTest: .7 }), strands({ transparent: true, alphaTest: .02, depthWrite: false })];
+  const mats = [skin({ map: body, n: bodyN, s: bodyS }, 'body'), skin({ map: head, n: headN, s: headS }, 'head'), strands({ alphaTest: .7 }), strands({ transparent: true, alphaTest: .02, depthWrite: false, visible: key !== 'arthur' })];
   return { m, g, mats };
 }
 
@@ -83,13 +98,14 @@ class Person {
     // where a card sits between thumb and finger, in the hand's own frame
     this.gripAt = V(.135, .042, .03);
     this.mix = new T.AnimationMixer(G); this.sex = info.sex; this.act = null; this.idle(true); this.mix.update(Math.random() * 20);
-    this.look = V(0, 1, 1); this.gaze = this.look.clone(); this.sac = V(0, 0, 0); this.sacT = 0; this.blinkT = 1 + Math.random() * 3; this.blink = 0; this.mood = 0; this.moodT = 0; this.shock = 0; this.think = false; this.talkT = 0; this.leanNow = 0; this.leanTo = 0;
+    this.look = V(0, 1, 1); this.gaze = this.look.clone(); this.sac = V(0, 0, 0); this.sacT = 0; this.blinkT = 1 + Math.random() * 3; this.blink = 0; this.mood = 0; this.moodT = 0; this.shock = 0; this.flirt = 0; this.tilt = 0; this.wink = false; this.side = 1; this.think = false; this.talkT = 0; this.leanNow = 0; this.leanTo = 0;
     this.holdW = 0; this.hold = false; this.wR = 0; this.path = null; this.hand = { p: V(-.2, .85, .3), q: Q() }; this.shape = { ...{ k: 'open' } }; this.shapeMix = 0; this.ph = Math.random() * 9; this.nextGest = 5 + Math.random() * 10; this.fan = new T.Matrix4(); this.held = { p: V(0, 0, 0), q: Q() };
   }
   clip(n) { return clips[this.sex + '_' + n]; }
   idle(now) { const n = 'calm_' + Math.floor(Math.random() * 3); this.swap(n, T.LoopPingPong, now ? 0 : 1.1); this.idleT = 18 + Math.random() * 16; this.busyT = 0; }
   gesture(n) { const c = this.clip(n); this.swap(n, T.LoopOnce, .55); this.busyT = c.duration - .6; }
   swap(n, loop, fade) { const a = this.mix.clipAction(this.clip(n)); if (a === this.act) return; a.reset(); a.loop = loop; a.clampWhenFinished = true; a.enabled = true; a.setEffectiveWeight(1); if (loop === T.LoopPingPong) a.time = Math.random() * a.getClip().duration; a.play(); if (this.act && fade) a.crossFadeFrom(this.act, fade, false); else if (this.act) this.act.stop(); this.act = a; }
+  tease(wink) { if (this.flirt > 0 || this.think || this.moodT > 0 && this.mood < 0) return; this.flirt = 2.6; this.wink = wink; this.side = Math.random() < .5 ? 1 : -1; } // a playful look: head tilt, half smile, maybe a wink
   talk(s, loud) { this.talkT = s; this.loud = loud; } // loud(): how loud the voice is at this moment
 
   /* ---------- the right hand: a list of moves, each ends with a callback ---------- */
@@ -146,6 +162,7 @@ class Person {
     this.gaze.lerp(this.look, k(4.2)); const hp = this.local(B.Head.getWorldPosition(V(0, 0, 0))).add(V(0, .08, .08)), dir = this.local(this.gaze).sub(hp).normalize(), yaw = clamp(Math.atan2(dir.x, dir.z), -1.15, 1.15), pit = clamp(Math.asin(dir.y), -.75, .35), want = V(Math.sin(yaw) * Math.cos(pit), Math.sin(pit), Math.cos(yaw) * Math.cos(pit));
     const fw = Z.clone().applyQuaternion(this.modelQ(B.Head).multiply(this.restW.Head.clone().invert())), mid = fw.clone().lerp(want, .74).normalize(), turn = Q().setFromUnitVectors(fw, mid), half = Q().slerp(turn, .45); this.spin(B.Neck, half); this.spin(B.Head, half.clone().invert().premultiply(turn));
     if (this.moodNow) this.spin(B.Head, Q().setFromAxisAngle(X, this.moodNow < 0 ? .07 : -.03));
+    this.flirt = Math.max(0, this.flirt - dt); this.tilt += ((this.flirt > .4 ? this.side * .15 : 0) - this.tilt) * k(3.5); if (Math.abs(this.tilt) > .002) this.spin(B.Head, Q().setFromAxisAngle(Z, this.tilt));
     const Hq = this.modelQ(B.Head).multiply(this.restW.Head.clone().invert()).invert(), rw = this.restW.Head;
     const ed = this.local(this.look.clone().add(this.sac)).sub(hp).normalize().applyQuaternion(Hq), ey = clamp(Math.atan2(ed.x, ed.z), -.5, .5), ep = clamp(Math.asin(ed.y), -.36, .3), ER = Q().setFromEuler(new T.Euler(-ep, ey, 0, 'YXZ')), loc = rw.clone().invert().multiply(ER).multiply(rw);
     for (const n of ['LEye', 'REye']) B[n].quaternion.copy(loc).multiply(this.rest[n]);
@@ -168,6 +185,8 @@ class Person {
     if (mo > 0) { w.smileL = .62; w.smileR = .56; w.cheekL = w.cheekR = .45; w.squintL = w.squintR = .22; w.browUpL = w.browUpR = .15; }
     else if (mo < 0) { w.frownL = w.frownR = .5; w.browDownL = w.browDownR = .5; w.browIn = .25; w.press = .3; }
     else if (this.think) { w.browDownL = .32; w.browDownR = .22; w.pucker = .22; w.squintL = w.squintR = .2; }
+    else if (this.flirt > 0) { const a = this.side > 0 ? 'L' : 'R', b = a === 'L' ? 'R' : 'L'; w['smile' + a] = .95; w['smile' + b] = .6; w['cheek' + a] = .55; w['cheek' + b] = .3; w.squintL = w.squintR = .22; w['browUp' + b] = .5; }
+    else if (this.sex === 'f') { w.smileL = .26; w.smileR = .2; w.squintL = w.squintR = .08; }
     else { w.smileL = .1; w.smileR = .08; }
     if (this.shock > 0) { w.browUpL = w.browUpR = .8; w.browIn = .6; w.wideL = w.wideR = .55; w.jaw = .2; w.browDownL = w.browDownR = 0; }
     if (this.talkT > 0) { this.talkT -= dt; const v = Math.floor(t * 9 + this.ph), p = ['aa', 'ee', 'ss', 'oh', 'ff', 'aa', 'oh'][v * 7 % 7 === 0 ? v % 7 : (v * 5) % 7]; const l = this.loud ? this.loud() : .75; w[p] = l * .95; w.jaw += this.loud ? l * .22 : .06; }
@@ -175,6 +194,7 @@ class Person {
     if (ep < 0) { w.blinkL = w.blinkR = clamp(-ep * .75, 0, .3); }
     const I = this.mesh.morphTargetInfluences || (this.mesh.updateMorphTargets(), this.mesh.morphTargetInfluences);
     for (const n in this.mi) { const f = this.face[n] = (this.face[n] || 0) + ((w[n] || 0) - (this.face[n] || 0)) * k(/^(aa|ee|ss|oh|ff|jaw)$/.test(n) ? 20 : 7); I[this.mi[n]] = f; }
+    if (this.wink && this.flirt > 1.1 && this.flirt < 1.55) { const n = this.side > 0 ? 'blinkL' : 'blinkR'; I[this.mi[n]] = Math.max(I[this.mi[n]], Math.min(1, Math.sin((this.flirt - 1.1) / .45 * Math.PI) * 1.5)); }
     if (bl) for (const n of ['blinkL', 'blinkR']) I[this.mi[n]] = Math.max(I[this.mi[n]], bl);
   }
 }

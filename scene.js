@@ -122,13 +122,13 @@ const WHO = { 2: [1], 3: [0, 3], 4: [0, 1, 4], 5: [0, 1, 4, 3], 6: [2, 3, 0, 1, 
 const Stage = {
   PAL, HEX, CAST, calm, ready: false, people: {},
   async init(canvas, onLoad = () => {}, need = 4) {
-    const phone = Math.min(screen.width, screen.height) < 700, dir = 'assets/'; let done = 0; const total = 12 + 8 * WHO[need].length, tick = () => onLoad(++done / total), pic = (n, c, f) => People.pic(dir + n, c, 8, f).then(t => (tick(), t));
+    const dir = 'assets/'; let done = 0; const total = 12 + 8 * WHO[need].length, tick = () => onLoad(++done / total), pic = (n, c, f) => People.pic(dir + n, c, 8, f).then(t => (tick(), t));
     const R = this.R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.02;
     const S = this.S = new T.Scene(); this.cam = new T.PerspectiveCamera(40, 1, .04, 30); S.add(this.cam);
     const font = Promise.race([document.fonts.load('80px "Lilita One"'), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
     const get = (n, f) => People.bytes(dir + n).then(b => (tick(), f(b)));
-    const [room, light, chair, cd, cn, ca, felt, feltN, wood, woodN, woodR] = await Promise.all([People.pic(dir + (phone ? 'room-small.jpg' : 'room.jpg'), true, 1).then(t => (tick(), t)), get('room-light.json', b => new Uint8Array(b)), get('chair.json', b => b), pic('chair.jpg', true, false), pic('chair-n.jpg', false, false), pic('chair-arm.jpg', false, false), pic('cloth.jpg', true), pic('cloth-n.jpg'), pic('wood.jpg', true), pic('wood-n.jpg'), pic('wood-r.jpg'), People.loadMoves(dir + 'moves.json').then(tick), ...WHO[need].map(k => this.person(k, tick)), font]);
+    const [room, light, chair, cd, cn, ca, felt, feltN, wood, woodN, woodR] = await Promise.all([People.pic(dir + 'room-small.jpg', true, 1).then(t => (tick(), t)), get('room-light.json', b => new Uint8Array(b)), get('chair.json', b => b), pic('chair.jpg', true, false), pic('chair-n.jpg', false, false), pic('chair-arm.jpg', false, false), pic('cloth.jpg', true), pic('cloth-n.jpg'), pic('wood.jpg', true), pic('wood-n.jpg'), pic('wood-r.jpg'), People.loadMoves(dir + 'moves.json').then(tick), ...WHO[need].map(k => this.person(k, tick)), font]);
     await People.upload(R); this.lights(light); this.room(room); this.furniture({ chair, cd, cn, ca, felt, feltN, wood, woodN, woodR });
     this.tex = new T.CanvasTexture(sheet()); this.tex.colorSpace = T.SRGBColorSpace; this.tex.anisotropy = R.capabilities.getMaxAnisotropy();
     this.cards = new Map(); this.seats = []; this.handBase = []; this.hover = -1; this.dim = false; this.play = new Set(); this.color = new T.Color(PAL.cream); this.dir = 1; this.flip = 0; this.spin = 0; this.glowAt = V(0, TOP + .002, 0); this.glowOn = 0;
@@ -204,7 +204,7 @@ const Stage = {
   },
   resize() {
     const w = innerWidth, h = innerHeight, asp = w / h; this.w = w; this.h = h; this.tall = asp < .8;
-    this.R.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75) * (this.sharp || 1)); this.R.setSize(w, h, false); if (this.n) this.place();
+    this.R.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5) * (this.sharp || 1)); this.R.setSize(w, h, false); if (this.n) this.place();
     this.pile = this.tall ? 1.75 : 1.16; this.cardPx = this.tall ? clamp(w * .33, 104, 150) : clamp(h * .235, 104, 200);
     this.rowMax = Math.max(6, Math.floor((Math.min(w, 1000) - 40 - this.cardPx * .667) / (this.tall ? 25 : 27)) + 1); this.handBand = this.cardPx * (this.tall ? 1.12 : .98);
     const c = this.cam; c.aspect = asp; c.fov = 38; c.clearViewOffset(); c.updateProjectionMatrix();
@@ -223,7 +223,7 @@ const Stage = {
   watch(p) { this.focus = p; this.focusT = 0; },
   attention(dt) { // people watch whoever's turn it is, glance at the pile, and study their own cards when it is theirs
     this.focusT = (this.focusT || 0) - dt; if (this.focusT > 0) return; this.focusT = .9 + Math.random() * 1.8;
-    this.seats.forEach((s, i) => { const a = s.a; if (!a || a.locked) return; const r = Math.random(), f = this.focus, pile = V(.05, TOP, 0), mine = a.hold ? a.g.localToWorld(a.fanP ? a.fanP.clone().add(V(0, .08, 0)) : V(0, 1, .3)) : pile;
+    this.seats.forEach((s, i) => { const a = s.a; if (!a || a.locked || a.flirt > 0) return; if (a.sex === 'f' && i !== this.focus && Math.random() < .16) { a.look.copy(this.camHome); a.tease(Math.random() < .45); return; } const r = Math.random(), f = this.focus, pile = V(.05, TOP, 0), mine = a.hold ? a.g.localToWorld(a.fanP ? a.fanP.clone().add(V(0, .08, 0)) : V(0, 1, .3)) : pile;
       a.look.copy(f === undefined || f < 0 ? (r < .7 ? this.camHome : this.face(1 + Math.floor(Math.random() * (this.n - 1)))) : i === f ? (r < .72 ? mine : r < .92 ? pile : this.face((i + 1) % this.n)) : r < .55 ? this.face(f) : r < .8 ? pile : r < .93 ? mine : this.camHome); });
   },
   glowTo(p) { const o = this.seats[p].o; this.glowAt.set(o.x * .4, TOP + .0018, o.z * .4); this.glowOn = 1; },
@@ -306,9 +306,9 @@ const Stage = {
   },
   frame(fixed) {
     const raw = this.clock.getDelta(); // stay smooth: trade a little sharpness when frames come late
-    if (raw < .2) { this.slow = (this.slow || .016) * .97 + raw * .03; this.warm = (this.warm || 0) + 1; if (this.warm > 150 && !this.settled) { const s = this.sharp || 1; if (this.was && this.slow > this.was * .93) { this.sharp = this.wasSharp; this.settled = this.lite = true; } // it didn't help, so give the sharpness back
-        else if (this.slow > .0205 && s > .73) { this.was = this.slow; this.wasSharp = s; this.sharp = Math.max(.72, s * .85); } else if (this.was) this.settled = true; if ((this.sharp || 1) !== s) { this.R.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75) * this.sharp); this.R.setSize(this.w, this.h, false); } this.warm = 0; } }
-    const dt = fixed || Math.min(raw, .05), t = this.t += dt, k = r => 1 - Math.exp(-r * dt), c = this.cam;
+    if (raw < .2 && !this.resting) { this.slow = (this.slow || .016) * .97 + raw * .03; this.warm = (this.warm || 0) + 1; if (this.warm > 150 && !this.settled) { const s = this.sharp || 1; if (this.was && this.slow > this.was * .93) { this.sharp = this.wasSharp; this.settled = this.lite = true; } // it didn't help, so give the sharpness back
+        else if (this.slow > .0205 && s > .73) { this.was = this.slow; this.wasSharp = s; this.sharp = Math.max(.72, s * .85); } else if (this.was) this.settled = true; if ((this.sharp || 1) !== s) { this.R.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5) * this.sharp); this.R.setSize(this.w, this.h, false); } this.warm = 0; } }
+    const dt = fixed || Math.min(raw, this.resting ? .12 : .05), t = this.t += dt, k = r => 1 - Math.exp(-r * dt), c = this.cam;
     c.position.copy(this.camHome); if (!calm) { c.position.x += Math.sin(t * .19) * .035; c.position.y += Math.sin(t * .27) * .008; } c.lookAt(this.lookAt); c.updateMatrixWorld();
     this.attention(dt); for (const s of this.seats) if (s.a) s.a.update(dt, t, TOP);
     if (this.deck) { const P = this.pile, h = Math.max(this.deckN * THICK, .0005); this.deck.position.set(-P * .053, TOP + .0005, 0); this.deck.scale.set(P, P, h); this.deckTop.position.set(-P * .053, TOP + .0012 + h + (this.deckHot ? .006 + Math.sin(t * 5) * .003 : 0), 0); this.deckTop.rotation.set(Math.PI / 2, 0, Math.PI); this.deckTop.scale.setScalar(P); this.deckTop.material.emissiveIntensity = this.deckHot ? .28 + Math.sin(t * 5) * .16 : 0; }

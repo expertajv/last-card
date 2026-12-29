@@ -31,7 +31,7 @@ function people(keys) { // fetch the voices of whoever sits down; they are unpac
   if (typeof fetch === 'undefined') return; cues = cues || grab('assets/voice.json', 'json').catch(e => { cues = null; console.warn(e); return {}; });
   seated = keys; keys.filter(k => SAY.en[k]).map(k => set.lang + '-' + k).filter(k => !wanted.has(k)).forEach(k => { wanted.set(k, grab(`assets/voice-${k}.mp3`, 'arrayBuffer').catch(e => { wanted.delete(k); console.warn(e); })); }); unpackVoices();
 }
-function unpackVoices() { if (AC) wanted.forEach(async (p, k) => { if (clips[k]) return; clips[k] = {}; try { const b = await p, all = await cues; const [g, w] = k.split('-'), cue = all[g]?.[w]; if (!b || !cue) throw Error('no voice for ' + k); clips[k] = { cue, buf: await AC.decodeAudioData(b.slice(0)) }; } catch (e) { delete clips[k]; console.warn(e); } }); }
+function unpackVoices() { if (AC) wanted.forEach(async (p, k) => { if (clips[k]) return; clips[k] = {}; try { const b = await p, all = await cues; const [g, w] = k.split('-'), cue = all[g]?.[w]; if (!b || !cue) throw Error('no voice for ' + k); clips[k] = { cue, buf: await new OfflineAudioContext(1, 1, RATE).decodeAudioData(b.slice(0)) }; } catch (e) { delete clips[k]; console.warn(e); } }); }
 function hush() { const c = cur; if (!c) return; cur = null; clearTimeout(c.guard); duck(false); try { c.s.stop(); } catch {} c.end?.(); }
 function say(who, text, on = {}) { // false when it stays silent; the speech bubble still shows
   const c = clips[set.lang + '-' + who], q = c?.cue?.[text]; if (!q || !AC || AC.state !== 'running' || !set.sound || !set.voice || document.hidden) return false; hush();

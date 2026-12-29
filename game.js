@@ -23,6 +23,7 @@ const label = id => { const k = CARDS[id], v = { skip: 'skip', rev: 'reverse', w
 let toastT; function toast(t, ms = 1100) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), ms); }
 function speak(p, k, chance = 1, fill) {
   const a = bot(p); if (!a || Math.random() > chance || (Cafe.talking && !Cafe.FIRST.has(k))) return; const s = Cafe.line(a.c.key, k, fill); if (!s) return;
+  if (a.sex === 'f' && !a.locked && Math.random() < .6) { a.look.copy(S.camHome); a.tease(Math.random() < .4); }
   const hide = ms => { clearTimeout(a.bt); a.bt = setTimeout(() => a.bub.classList.remove('on'), ms); }, len = .35 + s.length * .055; let spoken = 0;
   Cafe.say(a.c.key, s, { start(d) { spoken = d; }, end() { a.talk(0); hide(600); } }); a.bub.textContent = s; a.bub.lang = opt.lang ? 'hi' : 'en'; a.bub.classList.add('on'); a.talk(spoken || Math.min(3, len), spoken ? Cafe.level : null); hide(spoken ? spoken * 1000 + 900 : Math.max(1900, len * 1000 + 700)); // without a voice, the bubble and the lips still work
 }
@@ -222,7 +223,7 @@ function labels() {
 }
 async function start(d) {
   try { if (!window.THREE) throw 0; await S.init(cv, k => { $('l-b').style.width = k * 100 + '%'; }, d && d.G ? d.G.n : opt.n); } catch (e) { console.error(e); $('l-t').textContent = window.THREE && !e?.file ? 'This browser can’t draw 3D here. Try another browser, or turn on hardware acceleration.' : 'Part of the game didn’t load. Check your connection and reload.'; return; }
-  S.setDeck(80); await idle(); sndUI(); S.resize(); band(); S.R.setAnimationLoop(() => { if (!$('tags').children.length) return; S.frame(); labels(); });
+  S.setDeck(80); await idle(); sndUI(); S.resize(); band(); let drawn = 0; S.R.setAnimationLoop(now => { if (!$('tags').children.length) return; S.resting = !document.hasFocus() || !!window.Online?.open; if (S.resting && now - drawn < 95) return; drawn = now; S.frame(); labels(); }); // about ten pictures a second when nobody is looking
   addEventListener('resize', () => { S.shiftX = 0; S.resize(); band(); aside(!$('menu').hidden); if (shown) turnTo(shown.turn < 0 ? 0 : shown.turn); });
   $('load').remove(); if (d && d.G) begin(d.G); else menu();
 }
