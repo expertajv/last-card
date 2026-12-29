@@ -16,11 +16,12 @@ async function unpack(url) {
 // pictures are unpacked off the main thread, so the page never freezes; three pictures at a time on the graphics card
 const fresh = [];
 const pic = async (url, srgb, an = 8, flip = true) => {
-  const type = /png$/.test(url) ? 'image/png' : 'image/jpeg', b = await bytes(url), img = await createImageBitmap(new Blob([b], { type }), { imageOrientation: flip ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const type = /webp$/.test(url) ? 'image/webp' : 'image/jpeg', b = await bytes(url), img = await createImageBitmap(new Blob([b], { type }), { imageOrientation: flip ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const t = new T.Texture(img); t.flipY = false; t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = an; t.wrapS = t.wrapT = T.RepeatWrapping; t.needsUpdate = true; fresh.push(t); return t;
 };
 async function upload(R) { let t = performance.now(); while (fresh.length) { const x = fresh.pop(); R.initTexture(x); if (performance.now() - t > 30) { await new Promise(r => setTimeout(r, 0)); t = performance.now(); } } }
 
+const CALM = { m: [['neutral_01', 0, 22], ['neutral_01', 22, 45], ['waiting_01', 15.6, 22.4]], f: [['neutral_01', 0, 26], ['waiting_01', 0, 25], ['relaxed_01', 17.6, 27.4]] };
 let clips = null; // motion capture, shared by everyone
 async function loadMoves(url) {
   const m = await unpack(url); clips = {};
@@ -29,6 +30,8 @@ async function loadMoves(url) {
     const tr = c.bones.map((b, k) => { const a = new Float32Array(c.n * 4); for (let i = 0; i < a.length; i++) a[i] = q[k * c.n * 4 + i] / 32767; return new T.QuaternionKeyframeTrack(b + '.quaternion', t, a); });
     tr.push(new T.VectorKeyframeTrack('Bip01.position', t, p)); clips[name] = new T.AnimationClip(name, -1, tr);
   }
+  // only the steady stretches: elsewhere the actors slump on the table, which looks broken with cards in hand (source/tools/lean.mjs measures it)
+  for (const [s, L] of Object.entries(CALM)) L.forEach(([n, a, b], i) => { clips[`${s}_calm_${i}`] = T.AnimationUtils.subclip(clips[`${s}_idle_${n}`], `${s}_calm_${i}`, Math.round(a * 30), Math.round(b * 30), 30); });
 }
 
 function skin(o, kind) { // the photo textures come with a shine map; turn it into roughness, and make the eyes wet
@@ -46,7 +49,7 @@ function skin(o, kind) { // the photo textures come with a shine map; turn it in
 
 async function loadPerson(key, dir, tick) {
   const f = n => pic(`${dir}${key}-${n}`, !/-[ns]\./.test(n)).then(t => (tick(), t));
-  const [m, head, headN, headS, body, bodyN, bodyS, hair] = await Promise.all([unpack(`${dir}${key}.json`).then(m => (tick(), m)), f('head.jpg'), f('head-n.jpg'), f('head-s.jpg'), f('body.jpg'), f('body-n.jpg'), f('body-s.jpg'), f('hair.png')]);
+  const [m, head, headN, headS, body, bodyN, bodyS, hair] = await Promise.all([unpack(`${dir}${key}.json`).then(m => (tick(), m)), f('head.jpg'), f('head-n.jpg'), f('head-s.jpg'), f('body.jpg'), f('body-n.jpg'), f('body-s.jpg'), f('hair.webp')]);
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(m.get('pos'), 3)); g.setAttribute('normal', new T.BufferAttribute(m.get('nor'), 4, true)); g.setAttribute('uv', new T.BufferAttribute(m.get('uv'), 2));
   { const n = m.get('nor'), a = new Float32Array(n.length / 4 * 3); for (let i = 0; i < n.length / 4; i++) for (let j = 0; j < 3; j++) a[i * 3 + j] = n[i * 4 + j] / 127; g.setAttribute('normal', new T.BufferAttribute(a, 3)); }
   g.setAttribute('skinIndex', new T.BufferAttribute(m.get('si'), 4)); g.setAttribute('skinWeight', new T.BufferAttribute(m.get('sw'), 4, true)); g.setIndex(new T.BufferAttribute(m.get('idx'), 1));
@@ -84,10 +87,10 @@ class Person {
     this.holdW = 0; this.hold = false; this.wR = 0; this.path = null; this.hand = { p: V(-.2, .85, .3), q: Q() }; this.shape = { ...{ k: 'open' } }; this.shapeMix = 0; this.ph = Math.random() * 9; this.nextGest = 5 + Math.random() * 10; this.fan = new T.Matrix4(); this.held = { p: V(0, 0, 0), q: Q() };
   }
   clip(n) { return clips[this.sex + '_' + n]; }
-  idle(now) { const n = ['idle_neutral_01', 'idle_relaxed_01', 'idle_waiting_01'][Math.floor(Math.random() * 3)]; this.swap(n, T.LoopRepeat, now ? 0 : 1.1); this.idleT = 18 + Math.random() * 16; this.busyT = 0; }
+  idle(now) { const n = 'calm_' + Math.floor(Math.random() * 3); this.swap(n, T.LoopPingPong, now ? 0 : 1.1); this.idleT = 18 + Math.random() * 16; this.busyT = 0; }
   gesture(n) { const c = this.clip(n); this.swap(n, T.LoopOnce, .55); this.busyT = c.duration - .6; }
-  swap(n, loop, fade) { const a = this.mix.clipAction(this.clip(n)); if (a === this.act) return; a.reset(); a.loop = loop; a.clampWhenFinished = true; a.enabled = true; a.setEffectiveWeight(1); if (loop === T.LoopRepeat) a.time = Math.random() * a.getClip().duration; a.play(); if (this.act && fade) a.crossFadeFrom(this.act, fade, false); else if (this.act) this.act.stop(); this.act = a; }
-  talk(s) { this.talkT = s; }
+  swap(n, loop, fade) { const a = this.mix.clipAction(this.clip(n)); if (a === this.act) return; a.reset(); a.loop = loop; a.clampWhenFinished = true; a.enabled = true; a.setEffectiveWeight(1); if (loop === T.LoopPingPong) a.time = Math.random() * a.getClip().duration; a.play(); if (this.act && fade) a.crossFadeFrom(this.act, fade, false); else if (this.act) this.act.stop(); this.act = a; }
+  talk(s, loud) { this.talkT = s; this.loud = loud; } // loud(): how loud the voice is at this moment
 
   /* ---------- the right hand: a list of moves, each ends with a callback ---------- */
   move(steps) { this.path?.ok(); return new Promise(ok => { this.path = { steps, i: 0, t: 0, from: this.wR < .05 ? null : { p: this.hand.p.clone(), q: this.hand.q.clone() }, ok }; }); }
@@ -120,8 +123,9 @@ class Person {
   update(dt, t, table) {
     const k = r => 1 - Math.exp(-r * dt), g = this.g; this.gInv = g.quaternion.clone().invert();
     // pick what the body does
+    // (no head scratch for the men: that clip tips the whole head over)
     this.idleT -= dt; if (this.busyT > 0) { this.busyT -= dt; if (this.busyT <= 0) this.idle(); }
-    else if (!this.path) { this.nextGest -= dt; if (this.nextGest < 0) { this.nextGest = 9 + Math.random() * 16; this.gesture(['idle_look_around', 'idle_scratch_head', 'idle_touch_face'][Math.floor(Math.random() * 3)]); } else if (this.idleT < 0) this.idle(); }
+    else if (!this.path) { this.nextGest -= dt; if (this.nextGest < 0) { this.nextGest = 9 + Math.random() * 16; this.gesture(['idle_look_around', 'idle_touch_face', 'idle_scratch_head'][Math.floor(Math.random() * (this.sex === 'm' ? 2 : 3))]); } else if (this.idleT < 0) this.idle(); }
     this.mix.update(dt); g.updateMatrixWorld(true);
     // right hand along its path
     let lean = 0;
@@ -166,7 +170,7 @@ class Person {
     else if (this.think) { w.browDownL = .32; w.browDownR = .22; w.pucker = .22; w.squintL = w.squintR = .2; }
     else { w.smileL = .1; w.smileR = .08; }
     if (this.shock > 0) { w.browUpL = w.browUpR = .8; w.browIn = .6; w.wideL = w.wideR = .55; w.jaw = .2; w.browDownL = w.browDownR = 0; }
-    if (this.talkT > 0) { this.talkT -= dt; const v = Math.floor(t * 9 + this.ph), p = ['aa', 'ee', 'ss', 'oh', 'ff', 'aa', 'oh'][v * 7 % 7 === 0 ? v % 7 : (v * 5) % 7]; w[p] = .75; w.jaw += .06; }
+    if (this.talkT > 0) { this.talkT -= dt; const v = Math.floor(t * 9 + this.ph), p = ['aa', 'ee', 'ss', 'oh', 'ff', 'aa', 'oh'][v * 7 % 7 === 0 ? v % 7 : (v * 5) % 7]; const l = this.loud ? this.loud() : .75; w[p] = l * .95; w.jaw += this.loud ? l * .22 : .06; }
     this.blinkT -= dt; if (this.blinkT < 0) { this.blinkT = 1.6 + Math.random() * 4.2; this.blink = .17; } this.blink = Math.max(0, this.blink - dt); const bl = this.blink > 0 ? Math.sin((1 - this.blink / .17) * Math.PI) : 0;
     if (ep < 0) { w.blinkL = w.blinkR = clamp(-ep * .75, 0, .3); }
     const I = this.mesh.morphTargetInfluences || (this.mesh.updateMorphTargets(), this.mesh.morphTargetInfluences);

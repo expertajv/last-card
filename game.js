@@ -4,14 +4,14 @@ const $ = id => document.getElementById(id), { CARDS, COLORS } = Rules, S = Stag
 const wait = ms => new Promise(r => setTimeout(r, ms)), rand = a => a[Math.floor(Math.random() * a.length)];
 const KEY = 'last-card-v1', OPT = 'last-card-options';
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch {} } };
-let opt = Object.assign({ n: 4, lv: 1, goal: 200, stack: true, until: false, seven: false, sound: true }, store.get(OPT));
+let opt = Object.assign({ n: 4, lv: 1, goal: 200, stack: true, until: false, seven: false, sound: true, music: true, voice: true, lang: 1 }, store.get(OPT));
 let G = null;          // rules state
 let shown = null;      // what the table shows right now: it trails G while cards are in the air
 let busy = false, run = 0, timers = [], sel = -1, asking = null;
 
 /* ---------- sound ---------- */
 let AC = null, noise = null;
-const wake = () => { if (AC || !opt.sound) return; try { AC = new (window.AudioContext || window.webkitAudioContext)(); noise = AC.createBuffer(1, AC.sampleRate * .3, AC.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } catch {} };
+const wake = () => { if (AC || !opt.sound) return; try { AC = new (window.AudioContext || window.webkitAudioContext)(); noise = AC.createBuffer(1, AC.sampleRate * .3, AC.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; Cafe.start(AC); } catch {} };
 addEventListener('pointerdown', wake, true); addEventListener('keydown', wake, true);
 function swish(at = 0, f = 2600, v = .16) { if (!AC || !opt.sound) return; const s = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain(), t = AC.currentTime + at; s.buffer = noise; b.type = 'bandpass'; b.Q.value = .8; b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(f * .4, t + .13); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + .14); s.connect(b).connect(g).connect(AC.destination); s.start(t, Math.random() * .1, .16); }
 function note(f, at = 0, d = .16, v = .13, type = 'triangle') { if (!AC || !opt.sound) return; const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + at; o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .012); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d + .02); }
@@ -20,12 +20,13 @@ const snd = { play() { swish(0, 1900, .22); note(150, .03, .09, .2, 'sine'); }, 
 /* ---------- words ---------- */
 const bot = p => S.seats[p]?.a, name = p => p ? bot(p).c.name : 'You';
 const label = id => { const k = CARDS[id], v = { skip: 'skip', rev: 'reverse', wild: 'wild', '+4': 'wild +4' }[k.v] || k.v; return k.c < 4 ? COLORS[k.c] + ' ' + v : v; };
-const LINES = {
-  hit: ['Rude.', 'I felt that.', 'Noted.', 'Why me?', 'Oh, come on!'], give: ['Enjoy those!', 'A gift.', 'Nothing personal.', 'You looked cold. Have cards.'], call: ['Last card!'], caught: ['Ah. Busted.', 'I was about to say it!', 'Fine. Fine!'],
-  gotcha: ['You forgot to call it!', 'Caught you!', 'Say it out loud next time!'], win: ['And that’s the game!', 'Read them and weep.', 'Too easy.'], lose: ['Again. Right now.', 'I had a plan…', 'Well played.'], skip: ['Hey!', 'I had a good one, too.'],
-};
 let toastT; function toast(t, ms = 1100) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), ms); }
-function speak(p, k, chance = 1) { const a = bot(p); if (!a || Math.random() > chance) return; a.bub.textContent = LINES[k] ? rand(LINES[k]) : k; a.talk(Math.min(1.7, .35 + a.bub.textContent.length * .055)); a.bub.classList.add('on'); clearTimeout(a.bt); a.bt = setTimeout(() => a.bub.classList.remove('on'), 1900); }
+function speak(p, k, chance = 1, fill) {
+  const a = bot(p); if (!a || Math.random() > chance || (Cafe.talking && !Cafe.FIRST.has(k))) return; const s = Cafe.line(a.c.key, k, fill); if (!s) return;
+  const hide = ms => { clearTimeout(a.bt); a.bt = setTimeout(() => a.bub.classList.remove('on'), ms); }, len = .35 + s.length * .055; let spoken = 0;
+  Cafe.say(a.c.key, s, { start(d) { spoken = d; }, end() { a.talk(0); hide(600); } }); a.bub.textContent = s; a.bub.lang = opt.lang ? 'hi' : 'en'; a.bub.classList.add('on'); a.talk(spoken || Math.min(3, len), spoken ? Cafe.level : null); hide(spoken ? spoken * 1000 + 900 : Math.max(1900, len * 1000 + 700)); // without a voice, the bubble and the lips still work
+}
+const someone = not => { const L = [...Array(G.n).keys()].filter(p => p && p !== not); return L.length ? rand(L) : 0; };
 
 /* ---------- table bookkeeping ---------- */
 const order = ids => ids.slice().sort((a, b) => a - b); // ids already run by colour, then number, wild last
@@ -33,8 +34,8 @@ function fan(p) { const h = shown.hands[p]; if (!p) { S.setHand(h); return; } h.
 function tags() { for (let p = 1; p < S.n; p++) { const a = bot(p), n = shown ? shown.hands[p].length : 0; a.cnt.textContent = n; a.cnt.hidden = !shown; a.tag.classList.toggle('low', n === 1); a.tag.classList.toggle('on', !!shown && shown.turn === p); } }
 async function seats(n) {
   $('tags').innerHTML = ''; if (!await S.setPlayers(n)) return false;
-  for (let p = 1; p < n; p++) { const a = bot(p); a.tag = document.createElement('div'); a.tag.className = 'tag'; a.tag.append(a.c.name); a.cnt = document.createElement('b'); a.tag.append(a.cnt); a.bub = document.createElement('div'); a.bub.className = 'bub'; $('tags').append(a.tag, a.bub); }
-  S.focusT = 0; tags(); band(); return true;
+  for (let p = 1; p < n; p++) { const a = bot(p); a.tag = document.createElement('div'); a.tag.className = 'tag'; a.tag.append(a.c.name); a.cnt = document.createElement('b'); a.tag.append(a.cnt); a.bub = document.createElement('div'); a.bub.className = 'bub';  $('tags').append(a.tag, a.bub); }
+  Cafe.people(S.seats.slice(1).map(x => x.a.c.key)); S.focusT = 0; tags(); band(); return true;
 }
 const aside = on => { const m = $('menu').getBoundingClientRect(), x = on && S.w > S.h * .8 && S.w > 700 ? m.right / 2 : 0; if (x !== (S.shiftX || 0)) { S.shiftX = x; S.resize(); band(); } };
 const band = () => document.documentElement.style.setProperty('--band', S.handBand + (S.h < 520 ? 0 : 12) + 'px');
@@ -62,28 +63,29 @@ async function show(ev, my) {
       G.hands.forEach((h, p) => { shown.hands[p] = p ? h.slice() : order(mine); fan(p); if (p) S.pickUp(p); shown.hands[p].forEach((id, i) => S.send(id, p ? 'bot' : 'hand', { to: { p }, dur: .75, arc: p ? .02 : .04, delay: p ? .12 * p : i * .03 })); }); snd.draw(0); snd.draw(2);
       await wait(700 * t);
       await wait(380 * t); if (!live()) return; const id = G.pile[0]; S.card(id); S.setDeck(G.deck.length); S.send(id, 'pile', { to: { i: 0 }, arc: .09, dur: .6 }); shown.pile = [id]; shown.depth = 1; snd.play(); S.color.set(S.HEX[G.color]); await wait(560 * t); if (!live()) return;
-      turnTo(G.turn); if (G.round === 1 || G.turn) toast(G.turn ? name(G.turn) + ' starts' : 'You start', 900); break;
+      turnTo(G.turn); if (G.round === 1 || G.turn) toast(G.turn ? name(G.turn) + ' starts' : 'You start', 900); speak(someone(), 'hello', .85); break;
     }
     case 'play': {
       const h = shown.hands[ev.p], out = () => { h.splice(h.indexOf(ev.id), 1); fan(ev.p); if (ev.p && !h.length) S.putDown(ev.p); }; shown.pile.push(ev.id);
       if (ev.p) { await S.botPlay(ev.p, ev.id, shown.depth++, () => { snd.draw(0); out(); }); if (!live()) return; snd.play(); } else { out(); S.send(ev.id, 'pile', { to: { i: shown.depth++ }, dur: .46, arc: .05 }); snd.play(); await wait(330 * t); }
       while (shown.pile.length > 14) S.drop(shown.pile.shift());
       await wait(110 * t); if (!live()) return; S.color.set(S.HEX[ev.color]);
-      const c = CARDS[ev.id]; if (c.c === 4 && h.length) { toast(COLORS[ev.color][0].toUpperCase() + COLORS[ev.color].slice(1) + '!'); await wait(260 * t); }
-      if ((c.v === '+2' || c.v === '+4') && h.length) { speak(ev.p, 'give', .4); S.mood(ev.p, 1, 1.4); }
+      const c = CARDS[ev.id]; if (c.c === 4 && h.length) { toast(COLORS[ev.color][0].toUpperCase() + COLORS[ev.color].slice(1) + '!'); if (c.v === 'wild') speak(ev.p, 'wild', .8, { c: COLORS[ev.color] }); await wait(260 * t); }
+      if ((c.v === '+2' || c.v === '+4') && h.length) { speak(ev.p, 'give', .55); S.mood(ev.p, 1, 1.4); }
+      if (h.length === 1) speak(someone(ev.p), 'warn', .3);
       break;
     }
     case 'draw': {
       const mine = !ev.p, hit = ev.why !== 'turn'; if (hit) { toast((mine ? 'You draw ' : name(ev.p) + ' draws ') + ev.ids.length, 1200); snd.hit(); S.mood(ev.p, -1, 2.4); if (ev.why === 'penalty') speak(ev.p, 'hit', .75); $('due').hidden = true; }
-      if (!mine) { await S.botDraw(ev.p, ev.ids, () => { S.setDeck(Math.max(0, S.deckN - 1)); snd.draw(0); }, () => { shown.hands[ev.p].push(...ev.ids); fan(ev.p); S.pickUp(ev.p); }); await wait(150 * t); break; }
+      if (!mine) { await S.botDraw(ev.p, ev.ids, () => { S.setDeck(Math.max(0, S.deckN - 1)); snd.draw(0); }, () => { shown.hands[ev.p].push(...ev.ids); fan(ev.p); S.pickUp(ev.p); }); if (!hit) speak(ev.p, 'draw', .3); await wait(150 * t); break; }
       for (const id of ev.ids) { if (!live()) return; S.card(id); S.setDeck(Math.max(0, S.deckN - 1)); shown.hands[ev.p].push(id); if (mine) shown.hands[0] = order(shown.hands[0]); fan(ev.p); S.send(id, mine ? 'hand' : 'bot', { dur: .5, arc: .05 }); snd.draw(0); await wait((ev.ids.length > 3 ? 110 : 170) * t); }
       await wait(260 * t); break;
     }
     case 'shuffle': {
       const keep = shown.pile.pop(); shown.pile.forEach((id, i) => S.send(id, 'deck', { delay: i * .03, dur: .4, arc: .06, kill: true })); shown.pile = [keep]; shown.depth = 1; S.card(keep).i = 0; toast('Shuffling the pile', 900); for (let i = 0; i < 5; i++) snd.draw(i); await wait(650 * t); S.setDeck(107 - G.hands.reduce((a, h) => a + h.length, 0)); break;
     }
-    case 'reverse': S.dir = ev.dir; snd.rev(); if (G.n > 2) toast('Reverse!', 800); await wait(330 * t); break;
-    case 'skip': if (ev.p) S.mood(ev.p, -1, 1.5); speak(ev.p, 'skip', .4); if (!$('toast').classList.contains('on')) toast(ev.p ? name(ev.p) + ' misses a turn' : 'You miss a turn', 950); await wait(520 * t); break;
+    case 'reverse': S.dir = ev.dir; snd.rev(); if (G.n > 2) { toast('Reverse!', 800); speak(someone(), 'rev', .3); } await wait(330 * t); break;
+    case 'skip': if (ev.p) S.mood(ev.p, -1, 1.5); speak(ev.p, 'skip', .5); if (!$('toast').classList.contains('on')) toast(ev.p ? name(ev.p) + ' misses a turn' : 'You miss a turn', 950); await wait(520 * t); break;
     case 'swap': {
       toast(ev.who < 0 ? 'Every hand moves along!' : ev.p && ev.who ? name(ev.p) + ' swaps with ' + name(ev.who) : ev.p ? name(ev.p) + ' takes your hand!' : 'You swap with ' + name(ev.who), 1300); snd.rev();
       shown.hands = G.hands.map((h, p) => p ? h.slice() : order(h)); shown.hands.forEach((h, p) => { h.forEach((id, i) => S.send(id, p ? 'bot' : 'hand', { to: { p }, dur: .9, arc: .16, delay: i * .02 })); fan(p); if (p) S.pickUp(p); }); await wait(950 * t); break;
@@ -115,6 +117,7 @@ function next() {
     const eyes = [...Array(G.n).keys()].filter(p => p && p !== x);
     if (eyes.length && Math.random() < (x ? .4 : 1) * [.4, .7, .92][lv]) later(x ? 1900 : [2300, 1800, 1450][lv] + Math.random() * 700, () => act({ t: 'catch', p: rand(eyes), who: x }));
   }
+  if (!G.turn) { later(9000, () => { speak(someone(), 'chat', .5); }); later(20000, () => speak(someone(), 'slow')); }
   if (G.turn) {
     const p = G.turn, slow = x >= 0 ? 2700 : 0;
     const my = run; later(Math.max(slow, (calm ? 500 : 720) + Math.random() * 750), async () => {
@@ -168,7 +171,7 @@ function result() {
   $('r-go').textContent = over ? 'Play again' : 'Next round'; $('v-res').hidden = false; $('r-go').focus({ preventScroll: true });
 }
 function menu() {
-  run++; timers.forEach(clearTimeout); timers = []; busy = false; unask(); $('v-res').hidden = true; $('menu').hidden = false; const sv = store.get(KEY); $('cont').hidden = !(sv && sv.G); ui(); $('due').hidden = true; S.deckHot = false; if (!shown) S.glowOn = 0; aside(true);
+  run++; Cafe.hush(); timers.forEach(clearTimeout); timers = []; busy = false; unask(); $('v-res').hidden = true; $('menu').hidden = false; const sv = store.get(KEY); $('cont').hidden = !(sv && sv.G); ui(); $('due').hidden = true; S.deckHot = false; if (!shown) S.glowOn = 0; aside(true);
 }
 const seg = (id, k, items) => { $(id).innerHTML = items.map(([v, t]) => `<label><input type="radio" name="${k}" id="${k}-${v}" value="${v}" ${opt[k] === v ? 'checked' : ''}>${t}</label>`).join(''); $(id).onchange = e => { opt[k] = +e.target.value; store.set(OPT, opt); if (k === 'n' && !($('cont').hidden === false && shown)) { G = null; idle(); } else if (k === 'n') { G = null; idle(); } }; };
 async function idle() { // people waiting at the table behind the menu
@@ -204,8 +207,11 @@ $('open').onclick = menu; $('how').onclick = () => { $('v-how').hidden = false; 
 $('r-menu').onclick = menu;
 $('r-go').onclick = () => { if (G.phase === 'match') { begin(); return; } $('v-res').hidden = true; busy = false; act({ t: 'next' }); };
 const sndUI = () => { $('snd').textContent = opt.sound ? 'Sound on' : 'Sound off'; $('snd').setAttribute('aria-pressed', opt.sound); };
-$('snd').onclick = () => { opt.sound = !opt.sound; store.set(OPT, opt); sndUI(); wake(); };
+const heard = () => Cafe.set({ sound: opt.sound, music: opt.music, voice: opt.voice, lang: opt.lang ? 'hi' : 'en' }); heard();
+$('snd').onclick = () => { opt.sound = !opt.sound; store.set(OPT, opt); sndUI(); wake(); heard(); };
+for (const [id, k] of [['o-music', 'music'], ['o-voice', 'voice']]) { $(id).checked = opt[k]; $(id).onchange = e => { opt[k] = e.target.checked; store.set(OPT, opt); heard(); }; }
 for (const [id, k] of [['o-stack', 'stack'], ['o-until', 'until'], ['o-seven', 'seven']]) { $(id).checked = opt[k]; $(id).onchange = e => { opt[k] = e.target.checked; store.set(OPT, opt); }; }
+seg('s-lang', 'lang', [[0, 'English'], [1, 'हिन्दी']]); $('s-lang').addEventListener('change', heard);
 seg('s-n', 'n', [[2, '1'], [3, '2'], [4, '3'], [5, '4'], [6, '5']]); seg('s-lv', 'lv', [[0, 'Relaxed'], [1, 'Normal'], [2, 'Sharp']]); seg('s-goal', 'goal', [[0, 'One round'], [200, '200 points'], [500, '500 points']]);
 
 /* ---------- start ---------- */

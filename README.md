@@ -12,7 +12,9 @@ A realistic 3D colour-and-number card game at a round table, played in the brows
 | `people.js` | The people: motion capture, arm reach, fingers, eyes, faces |
 | `scene.js` | The room, table, cards and seats |
 | `game.js` | Turns, menus, sound and saved games |
+| `cafe.js` | the café music (made in the page), everyone's lines, and their English and Hindi voices (recorded with Kokoro; `source/voice/record.mjs` makes them again) |
 | `check.js` | `node check.js` plays thousands of bot games and checks the rules |
+| `check-flow.js` | `node check-flow.js` plays whole matches through `game.js` and fails if one gets stuck |
 | `assets/` | Converted models, motion and textures |
 | `source/` | Scripts that download and convert the originals (the originals are not in the repository) |
 

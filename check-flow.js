@@ -11,7 +11,7 @@ async function play(seed, opt) {
     botPlay: async (p, i, d, grab) => { await nap(500); grab(); await nap(700); }, botDraw: async (p, ids, take, keep) => { await nap(600); ids.forEach((_, i) => take(i)); await nap(600); keep(); } };
   const M = Object.create(Math); Object.getOwnPropertyNames(Math).forEach(k => { M[k] = Math[k]; }); M.random = random;
   const w = { Stage, THREE: {}, Math: M, console, document: { getElementById: k => els[k] || (els[k] = el()), createElement: el, documentElement: el(), activeElement: null }, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } }, addEventListener() {}, setTimeout: later, clearTimeout: i => { q = q.filter(x => x.id !== i); } }; w.window = w; w.globalThis = w;
-  vm.createContext(w); vm.runInContext(code('rules.js'), w); vm.runInContext(code('game.js'), w);
+  vm.createContext(w); vm.runInContext(code('rules.js'), w); vm.runInContext(code('cafe.js'), w); vm.runInContext(code('game.js'), w);
   const settle = () => new Promise(k => setImmediate(k)); await settle(); await settle(); const L = w.LastCard; L.begin(); let last = '', since = 0, moves = 0, mine = 0;
   for (let i = 0; i < 400000; i++) {
     await settle(); const G = L.G; if (G) {

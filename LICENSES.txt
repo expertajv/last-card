@@ -25,3 +25,5 @@ SOFTWARE.
 
 Room photo (combination_room), dining_chair_02, walnut_veneer, poly_wool_herringbone: Poly Haven, CC0. https://polyhaven.com
 three.js: MIT licence. https://threejs.org
+Spoken lines: AI voices made with Kokoro-82M, Apache License 2.0. https://huggingface.co/hexgrad/Kokoro-82M
+Cafe music: made by cafe.js, part of this game.

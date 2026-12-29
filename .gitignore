@@ -6,3 +6,7 @@ source/*
 !source/get.py
 !source/tools/
 !source/dev/
+!source/voice/
+source/voice/*
+!source/voice/*.mjs
+!source/voice/package.json
