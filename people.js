@@ -48,23 +48,23 @@ function skin(o, kind) { // the photo textures come with a shine map; turn it in
 }
 
 // a fuller hourglass figure: narrower waist, rounder hips and chest, in the same clothes. Works on the standing body, in metres
-function curves(m) {
+function curves(m, amount) {
   const P = m.get('pos'), N = m.get('nor'), I = m.get('idx'), si = m.get('si'), sw = m.get('sw'), nv = P.length / 3, torso = m.bones.map(b => /^(Bip01|Pelvis|Spine\d?|[LR]_Thigh)$/.test(b.n)), bell = (v, c, w) => Math.exp(-(((v - c) / w) ** 2));
   const id = new Uint32Array(nv), at = new Map(); for (let i = 0; i < nv; i++) { const k = [0, 1, 2].map(j => Math.round(P[i * 3 + j] * 1e4)).join(); if (!at.has(k)) at.set(k, i); id[i] = at.get(k); } // seams share a point
   const facing = () => { const o = new Float32Array(nv * 3), a = V(0, 0, 0), b = V(0, 0, 0), c = V(0, 0, 0); for (let i = 0; i < I.length; i += 3) { a.fromArray(P, I[i] * 3); b.fromArray(P, I[i + 1] * 3).sub(a); c.fromArray(P, I[i + 2] * 3).sub(a); b.cross(c); for (let j = 0; j < 3; j++) { const k = id[I[i + j]] * 3; o[k] += b.x; o[k + 1] += b.y; o[k + 2] += b.z; } } for (let i = 0; i < nv; i++) { a.fromArray(o, i * 3).normalize().toArray(o, i * 3); } return o; };
   const was = facing(), moved = new Uint8Array(nv);
   for (let i = 0; i < nv; i++) {
-    let w = 0, all = 0; for (let j = 0; j < 4; j++) { const q = sw[i * 4 + j]; all += q; if (torso[si[i * 4 + j]]) w += q; } w /= all || 1; if (w < .01) continue;
+    let w = 0, all = 0; for (let j = 0; j < 4; j++) { const q = sw[i * 4 + j]; all += q; if (torso[si[i * 4 + j]]) w += q; } w *= amount / (all || 1); if (w < .01) continue;
     const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], waist = bell(y, 1.11, .075), hip = bell(y, .92, .1), bust = bell(y, 1.27, .06); moved[i] = 1;
     P[i * 3] = x * (1 + w * (-.19 * waist + .2 * hip + .06 * bust)); P[i * 3 + 2] = z * (1 + w * (-.13 * waist + .16 * hip)) + (z > 0 ? w * .042 * bust * bell(Math.abs(x), .075, .06) * Math.min(1, z / .05) : 0);
   }
   const now = facing(), n = V(0, 0, 0); for (let i = 0; i < nv; i++) if (moved[i]) { const k = id[i] * 3; n.set(N[i * 4] / 127 + now[k] - was[k], N[i * 4 + 1] / 127 + now[k + 1] - was[k + 1], N[i * 4 + 2] / 127 + now[k + 2] - was[k + 2]).normalize(); N[i * 4] = Math.round(n.x * 127); N[i * 4 + 1] = Math.round(n.y * 127); N[i * 4 + 2] = Math.round(n.z * 127); }
 }
 
-async function loadPerson(key, dir, tick) {
+async function loadPerson(key, dir, tick, sex) {
   const f = n => pic(`${dir}${key}-${n}`, !/-[ns]\./.test(n)).then(t => (tick(), t));
   const [m, head, headN, headS, body, bodyN, bodyS, hair] = await Promise.all([unpack(`${dir}${key}.json`).then(m => (tick(), m)), f('head.jpg'), f('head-n.jpg'), f('head-s.jpg'), f('body.jpg'), f('body-n.jpg'), f('body-s.jpg'), f('hair.webp')]);
-  if (key === 'maya' || key === 'elena') curves(m);
+  if (sex === 'f') curves(m, key === 'valentina' ? 1.45 : 1);
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(m.get('pos'), 3)); g.setAttribute('normal', new T.BufferAttribute(m.get('nor'), 4, true)); g.setAttribute('uv', new T.BufferAttribute(m.get('uv'), 2));
   { const n = m.get('nor'), a = new Float32Array(n.length / 4 * 3); for (let i = 0; i < n.length / 4; i++) for (let j = 0; j < 3; j++) a[i * 3 + j] = n[i * 4 + j] / 127; g.setAttribute('normal', new T.BufferAttribute(a, 3)); }
   g.setAttribute('skinIndex', new T.BufferAttribute(m.get('si'), 4)); g.setAttribute('skinWeight', new T.BufferAttribute(m.get('sw'), 4, true)); g.setIndex(new T.BufferAttribute(m.get('idx'), 1));

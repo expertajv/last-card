@@ -116,25 +116,34 @@ const CAST = [
   { key: 'theo', name: 'Theo', sex: 'm', forget: .18 },
   { key: 'elena', name: 'Elena', sex: 'f', forget: -.06 },
   { key: 'dev', name: 'Dev', sex: 'm', forget: .04 },
+  { key: 'clara', name: 'Clara', sex: 'f', forget: .08 },
+  { key: 'zara', name: 'Zara', sex: 'f', forget: .02 },
+  { key: 'nina', name: 'Nina', sex: 'f', forget: -.04 },
+  { key: 'sofia', name: 'Sofia', sex: 'f', forget: .05 },
+  { key: 'marcus', name: 'Marcus', sex: 'm', forget: .06 },
+  { key: 'valentina', name: 'Valentina', sex: 'f', forget: 0 },
 ];
 const WHO = { 2: [1], 3: [0, 3], 4: [0, 1, 4], 5: [0, 1, 4, 3], 6: [2, 3, 0, 1, 4] };
 
 const Stage = {
   PAL, HEX, CAST, calm, ready: false, people: {},
-  async init(canvas, onLoad = () => {}, need = 4) {
-    const dir = 'assets/'; let done = 0; const total = 12 + 8 * WHO[need].length, tick = () => onLoad(++done / total), pic = (n, c, f) => People.pic(dir + n, c, 8, f).then(t => (tick(), t));
+  team(n, picked = []) { // who sits down: the people picked, or a good default group
+    const L = [...new Set(picked)].map(k => CAST.findIndex(c => c.key === k)).filter(k => k >= 0).slice(0, n - 1); for (const k of [...WHO[n], ...CAST.keys()]) if (L.length < n - 1 && !L.includes(k)) L.push(k); return picked.length ? L : WHO[n].slice();
+  },
+  async init(canvas, onLoad = () => {}, need = 4, picked) {
+    const dir = 'assets/'; let done = 0; const crew = this.team(need, picked), total = 12 + 8 * crew.length, tick = () => onLoad(++done / total), pic = (n, c, f) => People.pic(dir + n, c, 8, f).then(t => (tick(), t));
     const R = this.R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.02;
     const S = this.S = new T.Scene(); this.cam = new T.PerspectiveCamera(40, 1, .04, 30); S.add(this.cam);
     const font = Promise.race([document.fonts.load('80px "Lilita One"'), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
     const get = (n, f) => People.bytes(dir + n).then(b => (tick(), f(b)));
-    const [room, light, chair, cd, cn, ca, felt, feltN, wood, woodN, woodR] = await Promise.all([People.pic(dir + 'room-small.jpg', true, 1).then(t => (tick(), t)), get('room-light.json', b => new Uint8Array(b)), get('chair.json', b => b), pic('chair.jpg', true, false), pic('chair-n.jpg', false, false), pic('chair-arm.jpg', false, false), pic('cloth.jpg', true), pic('cloth-n.jpg'), pic('wood.jpg', true), pic('wood-n.jpg'), pic('wood-r.jpg'), People.loadMoves(dir + 'moves.json').then(tick), ...WHO[need].map(k => this.person(k, tick)), font]);
+    const [room, light, chair, cd, cn, ca, felt, feltN, wood, woodN, woodR] = await Promise.all([People.pic(dir + 'room-small.jpg', true, 1).then(t => (tick(), t)), get('room-light.json', b => new Uint8Array(b)), get('chair.json', b => b), pic('chair.jpg', true, false), pic('chair-n.jpg', false, false), pic('chair-arm.jpg', false, false), pic('cloth.jpg', true), pic('cloth-n.jpg'), pic('wood.jpg', true), pic('wood-n.jpg'), pic('wood-r.jpg'), People.loadMoves(dir + 'moves.json').then(tick), ...crew.map(k => this.person(k, tick)), font]);
     await People.upload(R); this.lights(light); this.room(room); this.furniture({ chair, cd, cn, ca, felt, feltN, wood, woodN, woodR });
     this.tex = new T.CanvasTexture(sheet()); this.tex.colorSpace = T.SRGBColorSpace; this.tex.anisotropy = R.capabilities.getMaxAnisotropy();
     this.cards = new Map(); this.seats = []; this.handBase = []; this.hover = -1; this.dim = false; this.play = new Set(); this.color = new T.Color(PAL.cream); this.dir = 1; this.flip = 0; this.spin = 0; this.glowAt = V(0, TOP + .002, 0); this.glowOn = 0;
     this.ray = new T.Raycaster(); this.clock = new T.Clock(); this.t = 0; this.deckN = 80; this.confetti = null; this.ready = true;
   },
-  person(k, tick = () => {}) { const c = CAST[k]; return this.people[k] || (this.people[k] = People.loadPerson(c.key, 'assets/', tick).catch(e => { delete this.people[k]; throw e; })); },
+  person(k, tick = () => {}) { const c = CAST[k]; return this.people[k] || (this.people[k] = People.loadPerson(c.key, 'assets/', tick, c.sex).catch(e => { delete this.people[k]; throw e; })); },
   lights(px) {
     const S = this.S, W = 512, H = 256, f = new Float32Array(W * H * 4); // the lounge's real light, measured by the photographer's camera
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const s = (y * W + x) * 4, d = ((H - 1 - y) * W + x) * 4, e = Math.pow(2, px[s + 3] - 136); for (let c = 0; c < 3; c++) f[d + c] = Math.min(px[s + c] * e, 40); f[d + 3] = 1; }
@@ -186,10 +195,11 @@ const Stage = {
   },
 
   /* seats: 0 is you, then clockwise */
-  async setPlayers(n) {
-    this.seats.forEach(s => { if (s.a) { this.S.remove(s.a.g); this.S.remove(s.ch); } }); this.n = n; this.seats = [{ th: Math.PI / 2, o: V(0, 0, 1) }]; this.place(); const my = this.token = (this.token || 0) + 1;
-    const data = await Promise.all(WHO[n].map(k => this.person(k))); await People.upload(this.R); if (my !== this.token) return false;
-    WHO[n].forEach((k, i) => { const s = this.seats[i + 1], a = s.a = new Person(data[i], CAST[k]); s.ch = new T.Group(); const c = mesh(this.chairG, this.chairM, 0, 0, -.02); c.scale.setScalar(1.02); s.ch.add(c, this.patch(.42, 0, 0, .75)); this.S.add(a.g, s.ch); a.look.set(0, 1, .5); });
+  async setPlayers(n, picked) {
+    const crew = this.team(n, picked); this.seats.forEach(s => { if (s.a) { s.a.mesh.skeleton.dispose(); this.S.remove(s.a.g); this.S.remove(s.ch); } }); this.n = n; this.seats = [{ th: Math.PI / 2, o: V(0, 0, 1) }]; this.place(); const my = this.token = (this.token || 0) + 1;
+    const data = await Promise.all(crew.map(k => this.person(k))); await People.upload(this.R); if (my !== this.token) return false;
+    for (const k in this.people) if (!crew.includes(+k)) { const p = this.people[k]; delete this.people[k]; p.then(d => { d.g.dispose(); d.mats.forEach(m => { m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.dispose(); }); }, () => {}); } // whoever left the table leaves the memory too
+    crew.forEach((k, i) => { const s = this.seats[i + 1], a = s.a = new Person(data[i], CAST[k]); s.ch = new T.Group(); const c = mesh(this.chairG, this.chairM, 0, 0, -.02); c.scale.setScalar(1.02); s.ch.add(c, this.patch(.42, 0, 0, .75)); this.S.add(a.g, s.ch); a.look.set(0, 1, .5); });
     this.place(); this.resize(); return true;
   },
   place() {

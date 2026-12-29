@@ -1,6 +1,6 @@
 # Last Card
 
-A realistic 3D colour-and-number card game at a round table, played in the browser against one to five lifelike opponents.
+A realistic 3D colour-and-number card game at a round table, played in the browser against one to five lifelike opponents, picked from a cast of eleven.
 
 **Play:** double-click `Start.command` on a Mac, or run `python3 serve.py` and open http://localhost:8123. It needs internet for three.js and the fonts.
 

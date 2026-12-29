@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id), { CARDS, COLORS } = Rules, S = Stag
 const wait = ms => new Promise(r => setTimeout(r, ms)), rand = a => a[Math.floor(Math.random() * a.length)];
 const KEY = 'last-card-v1', OPT = 'last-card-options';
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch {} } };
-let opt = Object.assign({ n: 4, lv: 1, goal: 200, stack: true, until: false, seven: false, sound: true, music: true, voice: true, lang: 1 }, store.get(OPT));
+let opt = Object.assign({ n: 4, lv: 1, goal: 200, stack: true, until: false, seven: false, sound: true, music: true, voice: true, lang: 1, cast: [] }, store.get(OPT));
 let G = null;          // rules state
 let shown = null;      // what the table shows right now: it trails G while cards are in the air
 let busy = false, run = 0, timers = [], sel = -1, asking = null;
@@ -33,8 +33,9 @@ const someone = not => { const L = [...Array(G.n).keys()].filter(p => p && p !==
 const order = ids => ids.slice().sort((a, b) => a - b); // ids already run by colour, then number, wild last
 function fan(p) { const h = shown.hands[p]; if (!p) { S.setHand(h); return; } h.forEach((id, i) => Object.assign(S.card(id), { i, n: h.length, p })); tags(); }
 function tags() { for (let p = 1; p < S.n; p++) { const a = bot(p), n = shown ? shown.hands[p].length : 0; a.cnt.textContent = n; a.cnt.hidden = !shown; a.tag.classList.toggle('low', n === 1); a.tag.classList.toggle('on', !!shown && shown.turn === p); } }
-async function seats(n) {
-  $('tags').innerHTML = ''; if (!await S.setPlayers(n)) return false;
+let sat = ''; const crew = (n, c) => S.team ? S.team(n, c).map(k => S.CAST[k].key) : [n]; // who is, and who should be, at the table
+async function seats(n, cast = opt.cast) {
+  const want = crew(n, cast); sat = ''; $('tags').innerHTML = ''; if (!await S.setPlayers(n, cast)) return false; sat = want.join();
   for (let p = 1; p < n; p++) { const a = bot(p); a.tag = document.createElement('div'); a.tag.className = 'tag'; a.tag.append(a.c.name); a.cnt = document.createElement('b'); a.tag.append(a.cnt); a.bub = document.createElement('div'); a.bub.className = 'bub';  $('tags').append(a.tag, a.bub); }
   Cafe.people(S.seats.slice(1).map(x => x.a.c.key)); S.focusT = 0; tags(); band(); return true;
 }
@@ -156,11 +157,11 @@ function tryPlay(i) {
 const unask = () => { asking = null; $('v-color').hidden = $('v-who').hidden = true; };
 
 /* ---------- rounds and menus ---------- */
-const save = () => store.set(KEY, G && G.phase !== 'match' ? { G, lv: opt.lv } : null);
-async function begin(state) {
+const save = () => store.set(KEY, G && G.phase !== 'match' ? { G, lv: opt.lv, cast: sat.split(',') } : null);
+async function begin(state, cast) {
   run++; timers.forEach(clearTimeout); timers = []; unask(); $('v-res').hidden = $('menu').hidden = true; busy = false; aside(false); const my = run;
-  if (state) { G = state; if (S.n !== G.n) { ui(); if (!await seats(G.n) || my !== run) return; } if (G.phase !== 'play') { restore(); S.glowOn = 0; ui(); result(); return; } restore(); next(); return; }
-  if (S.n !== opt.n && (!await seats(opt.n) || my !== run)) return; G = Rules.create(opt.n, { stack: opt.stack, until: opt.until, sevenZero: opt.seven, goal: opt.goal }, (Math.random() * 2 ** 31) | 0);
+  if (state) { G = state; if (sat !== crew(G.n, cast).join()) { ui(); if (!await seats(G.n, cast) || my !== run) return; } if (G.phase !== 'play') { restore(); S.glowOn = 0; ui(); result(); return; } restore(); next(); return; }
+  if (sat !== crew(opt.n, opt.cast).join() && (!await seats(opt.n) || my !== run)) return; G = Rules.create(opt.n, { stack: opt.stack, until: opt.until, sevenZero: opt.seven, goal: opt.goal }, (Math.random() * 2 ** 31) | 0);
   save(); busy = true; $('say').textContent = 'Dealing'; ui(); show({ t: 'deal' }, my).then(() => { if (my === run) { busy = false; next(); } });
 }
 function result() {
@@ -176,7 +177,7 @@ function menu() {
 }
 const seg = (id, k, items) => { $(id).innerHTML = items.map(([v, t]) => `<label><input type="radio" name="${k}" id="${k}-${v}" value="${v}" ${opt[k] === v ? 'checked' : ''}>${t}</label>`).join(''); $(id).onchange = e => { opt[k] = +e.target.value; store.set(OPT, opt); if (k === 'n' && !($('cont').hidden === false && shown)) { G = null; idle(); } else if (k === 'n') { G = null; idle(); } }; };
 async function idle() { // people waiting at the table behind the menu
-  shown = null; if (S.n !== opt.n && !await seats(opt.n)) return; S.clear(); S.setHand([]); S.setDeck(96); S.color.set(S.HEX[3]); S.dir = 1; S.glowOn = 0; S.watch(-1); [CARDS.findIndex(c => c.v === 'wild'), 7, 63, 41].forEach((id, i) => Object.assign(S.card(id), { zone: 'pile', i }));
+  shown = null; if (sat !== crew(opt.n, opt.cast).join() && !await seats(opt.n)) return; S.clear(); S.setHand([]); S.setDeck(96); S.color.set(S.HEX[3]); S.dir = 1; S.glowOn = 0; S.watch(-1); [CARDS.findIndex(c => c.v === 'wild'), 7, 63, 41].forEach((id, i) => Object.assign(S.card(id), { zone: 'pile', i }));
   S.seats.forEach(x => { if (x.a) x.a.think = false; }); ui();
 }
 
@@ -203,7 +204,7 @@ addEventListener('keydown', e => {
   else if (k === 'l') { if (!$('catch').hidden) $('catch').click(); else if (!$('call').hidden) $('call').click(); }
 });
 $('menu').onsubmit = e => { e.preventDefault(); begin(); };
-$('cont').onclick = () => { const s = store.get(KEY); if (s) { begin(s.G); } };
+$('cont').onclick = () => { const s = store.get(KEY); if (s) { begin(s.G, s.cast || []); } };
 $('open').onclick = menu; $('how').onclick = () => { $('v-how').hidden = false; }; $('h-no').onclick = () => { $('v-how').hidden = true; };
 $('r-menu').onclick = menu;
 $('r-go').onclick = () => { if (G.phase === 'match') { begin(); return; } $('v-res').hidden = true; busy = false; act({ t: 'next' }); };
@@ -215,6 +216,14 @@ for (const [id, k] of [['o-stack', 'stack'], ['o-until', 'until'], ['o-seven', '
 seg('s-lang', 'lang', [[0, 'English'], [1, 'हिन्दी']]); $('s-lang').addEventListener('change', heard);
 seg('s-n', 'n', [[2, '1'], [3, '2'], [4, '3'], [5, '4'], [6, '5']]); seg('s-lv', 'lv', [[0, 'Relaxed'], [1, 'Normal'], [2, 'Sharp']]); seg('s-goal', 'goal', [[0, 'One round'], [200, '200 points'], [500, '500 points']]);
 
+function guests() { // tap somebody to invite them; whoever was picked longest ago makes room
+  if (!S.CAST?.length) return; const at = crew(opt.n, opt.cast); $('s-who').innerHTML = S.CAST.map(c => `<label><input type="checkbox" value="${c.key}" ${at.includes(c.key) ? 'checked' : ''}>${c.name}</label>`).join('');
+}
+const invite = L => { opt.cast = L; store.set(OPT, opt); guests(); G = null; idle(); };
+$('s-who').onchange = e => { const k = e.target.value, at = crew(opt.n, opt.cast); if (at.includes(k)) { e.target.checked = true; return; } invite([...at.slice(1), k]); $('s-who').querySelector(`[value=${k}]`).focus({ preventScroll: true }); };
+$('mixup').onclick = () => { const L = S.CAST.map(c => c.key); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } const c = L.indexOf('clara'), e = L.indexOf('elena'); if (Math.max(c, e) < opt.n - 1) L.push(...L.splice(c, 1)); invite(L.slice(0, opt.n - 1)); }; // Clara and Elena own the same top, so chance never seats them together
+$('s-n').addEventListener('change', () => guests()); guests();
+
 /* ---------- start ---------- */
 function labels() {
   const put = (el, x, y) => { el.style.transform = `translate(${x}px,${y}px)`; };
@@ -222,11 +231,11 @@ function labels() {
   if (!$('due').hidden) { const q = S.project(new THREE.Vector3(S.pile * .053, .78, -S.pile * .085)); put($('due'), q.x - $('due').offsetWidth / 2, q.y - 34); }
 }
 async function start(d) {
-  try { if (!window.THREE) throw 0; await S.init(cv, k => { $('l-b').style.width = k * 100 + '%'; }, d && d.G ? d.G.n : opt.n); } catch (e) { console.error(e); $('l-t').textContent = window.THREE && !e?.file ? 'This browser can’t draw 3D here. Try another browser, or turn on hardware acceleration.' : 'Part of the game didn’t load. Check your connection and reload.'; return; }
+  try { if (!window.THREE) throw 0; await S.init(cv, k => { $('l-b').style.width = k * 100 + '%'; }, d && d.G ? d.G.n : opt.n, d && d.cast || opt.cast); } catch (e) { console.error(e); $('l-t').textContent = window.THREE && !e?.file ? 'This browser can’t draw 3D here. Try another browser, or turn on hardware acceleration.' : 'Part of the game didn’t load. Check your connection and reload.'; return; }
   S.setDeck(80); await idle(); sndUI(); S.resize(); band(); let drawn = 0; S.R.setAnimationLoop(now => { if (!$('tags').children.length) return; S.resting = !document.hasFocus() || !!window.Online?.open; if (S.resting && now - drawn < 95) return; drawn = now; S.frame(); labels(); }); // about ten pictures a second when nobody is looking
   addEventListener('resize', () => { S.shiftX = 0; S.resize(); band(); aside(!$('menu').hidden); if (shown) turnTo(shown.turn < 0 ? 0 : shown.turn); });
-  $('load').remove(); if (d && d.G) begin(d.G); else menu();
+  $('load').remove(); if (d && d.G) begin(d.G, d.cast || opt.cast); else menu();
 }
-const hot = window.claude?.hot; hot?.snapshot?.(() => ({ G: G && $('menu').hidden ? G : null })); hot?.ready ? hot.ready(start) : start(hot?.data);
+const hot = window.claude?.hot; hot?.snapshot?.(() => ({ G: G && $('menu').hidden ? G : null, cast: sat.split(',') })); hot?.ready ? hot.ready(start) : start(hot?.data);
 window.LastCard = { get G() { return G; }, act, begin, get busy() { return busy; }, opt };
 }
