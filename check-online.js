@@ -1,5 +1,5 @@
 // node check-online.js : several people play whole online matches through the real game.js, against the real server/table.js,
-// with network delays, people walking out and people falling asleep. Fails if a game gets stuck or anybody is sent a card they should not know.
+// with network delays, people walking out, people falling asleep, and people who drop out and come back. Fails if a game gets stuck or anybody is sent a card they should not know.
 const fs = require('fs'), vm = require('vm'), Rules = require('./rules.js'), makeTable = require('./server/table.js'), code = f => fs.readFileSync(__dirname + '/' + f, 'utf8');
 async function match(seed) {
   let now = 0, q = [], id = 0, r = seed * 7919 + 1; const random = () => { r = (r * 1103515245 + 12345) % 2147483648; return r / 2147483648; };
@@ -10,10 +10,11 @@ async function match(seed) {
   const audit = (to, m) => { // everything sent to one person must be their own cards or cards on the table
     if (!m?.game || !game) return m; sent++; const g = m.game, st = game.state, me = st.people.findIndex(x => x.id === to), v = g.view, seen = new Set([...v.pile, ...v.hands[0]]);
     if (v.hands.slice(1).some(h => typeof h !== 'number') || typeof v.deck !== 'number' || v.rng !== undefined || (v.phase === 'play' && v.open)) leaks++;
-    if (v.hands[0].some(c => typeof c !== 'number')) leaks++; for (const e of g.ev) { if (e.t === 'draw' && e.p && e.ids) leaks++; if (e.t === 'mayplay' && e.p) leaks++; }
+    if (v.hands[0].some(c => typeof c !== 'number')) leaks++; for (const e of g.ev) { if (e.t === 'draw' && e.p && e.ids) leaks++; if (e.t === 'mayplay' && e.p) leaks++; if (e.t === 'auto' && backAt && now - backAt < 12000 && g.people[e.p].id === 'u' + slip) rushed++; }
     if (g.v === game.v && JSON.stringify(v.hands[0]) !== JSON.stringify(st.hands[me])) leaks++; if (/"u\d"/.test(JSON.stringify({ ...g, people: 0 })) || g.people.some(x => x.bot !== !x.id)) leaks++; /* ids belong only in the list of people, which the seat list shows anyway */ return m;
   };
-  const db = { load: async () => { await nap(10 + random() * 40); return copy({ room, game: game && { v: game.v, state: game.state, wait: game.wait, since: now - game.at } }); },
+  const seats = () => room.seats.map(s => ({ ...s, fresh: Math.max(0, 20000 - (now - (s.backAt ?? -1e9))) }));
+  const db = { load: async () => { await nap(10 + random() * 40); return copy({ room: { ...room, seats: seats() }, game: game && { v: game.v, state: game.state, wait: game.wait, since: now - game.at } }); },
     save: async (c, old, state, wait, status, msgs) => { await nap(10 + random() * 40); if ((game?.v || 0) !== old) { clash++; return false; } game = { v: old + 1, state: copy(state), wait, at: now }; room.status = status; msgs.forEach(m => { audit(m.to, m.body); const b = copy(m.body); later(() => C[+m.to[1]]?.hear(b), 30 + random() * 400); }); return true; } };
   const handle = makeTable(Rules, random);
   const client = i => {
@@ -26,14 +27,16 @@ async function match(seed) {
     const me = { w, els, i, awake: true, next: 0, restores: 0, get bad() { return bad; }, send: async (op, more) => { await nap(40 + random() * 200); if (!me.awake) throw Error('offline'); const m = audit('u' + i, copy(await handle(db, 'u' + i, { op, code: 'ABCDE', ...more }))); await nap(40 + random() * 200); return m; }, hear(m) { if (!me.awake) return; const o = w.LastCard.online, g = m.game; if (o.on && o.on.id === g.id) o.push(g); else o.start(g, me.send); } }; return me;
   };
   const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(k => setImmediate(k)); };
-  for (let i = 0; i < people; i++) C.push(client(i)); await settle(); const walk = seed % 7 === 3 && people > 1 ? people - 1 : -1, doze = seed % 7 === 5 && people > 1 ? people - 1 : -1; let last = -1, since = 0, begun = false;
+  for (let i = 0; i < people; i++) C.push(client(i)); await settle(); const walk = seed % 7 === 3 && people > 1 ? people - 1 : -1, doze = seed % 7 === 5 && people > 1 ? people - 1 : -1; const slip = seed % 7 === 1 || seed % 7 === 6 ? people - 1 : -1; let last = -1, since = 0, begun = false, out = 0, backAt = 0, rushed = 0;
+  const seat = i => room.seats.find(s => s.player === 'u' + i), tellAll = () => C.forEach(c => { if (c.awake) { c.w.LastCard.online.present(copy(room.seats)); c.w.LastCard.online.nudge(); } });
   for (let k = 0; k < 300000; k++) {
     await settle(); if (!begun) { begun = true; C[0].send('start', { fill: size > people }).then(m => C[0].hear(m)); }
     if (game && game.v !== last) { last = game.v; since = now; } if (now - since > 240000) return { ok: false, seed, at: 'stuck at v' + last + ' turn ' + game?.state.turn + ' phase ' + game?.state.phase };
-    if (game && game.v > 14 && walk >= 0 && C[walk].awake) { C[walk].awake = false; room.seats = room.seats.filter(s => s.player !== 'u' + walk); C.forEach(c => c.awake && c.w.LastCard.online.nudge()); } if (game && game.v > 14 && doze >= 0) C[doze].awake = false;
+    if (game && game.v > 14 && walk >= 0 && C[walk].awake) { C[walk].awake = false; room.seats = room.seats.filter(s => s.player !== 'u' + walk); C.forEach(c => c.awake && c.w.LastCard.online.nudge()); } if (game && game.v > 14 && doze >= 0) { C[doze].awake = false; out = out || now; if (seed % 2 && now - out > 25000 && !seat(doze).away) { seat(doze).away = true; tellAll(); } }
+    if (game && game.v > 14 && slip >= 0 && !backAt) { const c = C[slip]; if (!out) { out = now; c.awake = false; } else if (now - out > 25000 && !seat(slip).away) { seat(slip).away = true; tellAll(); } else if (now - out > 70000) { backAt = now; c.awake = true; c.next = now + 3000; Object.assign(seat(slip), { away: false, backAt: now }); tellAll(); c.send('sync').then(m => m.game && c.hear(m)); } }
     if (game?.state.phase === 'match' && C.every(c => !c.awake || (!c.w.LastCard.busy && c.w.LastCard.online.on?.v === game.v))) {
       for (const c of C) if (c.awake) { const G = c.w.LastCard.G, st = game.state, me = st.people.findIndex(x => x.id === 'u' + c.i); if (JSON.stringify([...G.hands[0]].sort()) !== JSON.stringify([...st.hands[me]].sort()) || G.scores[0] !== st.scores[me]) return { ok: false, seed, at: 'a screen disagrees with the server' }; if (c.bad) return { ok: false, seed, at: 'error on screen: ' + (c.w.err?.stack || c.w.err) }; if (/<b>/.test(c.els['r-tb'].innerHTML)) return { ok: false, seed, at: 'a name was used as HTML' }; }
-      return { ok: !leaks, seed, at: leaks + ' leaks', moves: game.v, sent, clash };
+      if (rushed) return { ok: false, seed, at: 'the computer played for somebody who had just come back' }; return { ok: !leaks, seed, at: leaks + ' leaks', back: backAt ? 1 : 0, moves: game.v, sent, clash };
     }
     for (const c of C) if (c.awake && now > c.next) { const L = c.w.LastCard, G = L.G; if (!L.online.on || !G || L.busy) continue; c.next = now + 300 + random() * 1500;
       if (G.phase === 'round') c.els['r-go'].onclick(); else if (G.phase === 'play') { if (G.exposed === 0) L.act({ t: 'call', p: 0 }); else if (G.exposed > 0 && random() < .5) L.act({ t: 'catch', p: 0, who: G.exposed }); else if (G.turn === 0) { const m = c.w.Rules.bot({ ...G, lacks: G.hands.map(() => [0, 0, 0, 0]) }, 0, 1, random); if (m.t === 'play' && G.hands[0].length === 2 && !G.called[0] && random() < .6) L.act({ t: 'call', p: 0 }); else L.act(m); } } }
@@ -43,4 +46,4 @@ async function match(seed) {
 }
 const { Worker, isMainThread, workerData, parentPort } = require('worker_threads'), N = +process.argv[2] || 84;
 if (!isMainThread) (async () => { const out = []; for (let s = workerData[0]; s < workerData[1]; s += 4) out.push(await match(s)); parentPort.postMessage(out); })();
-else Promise.all([0, 1, 2, 3].map(i => new Promise((ok, no) => new Worker(__filename, { workerData: [i, N] }).on('message', ok).on('error', no)))).then(a => { a = a.flat(); const bad = a.filter(x => !x.ok), sum = k => a.reduce((s, x) => s + (x[k] || 0), 0); console.log(a.length, 'online matches,', sum('moves'), 'moves,', sum('sent'), 'messages checked for leaks,', sum('clash'), 'clashes handled,', bad.length, 'failed'); bad.slice(0, 5).forEach(b => console.log(' seed', b.seed, b.at)); process.exit(bad.length ? 1 : 0); }).catch(e => { console.error(e); process.exit(1); });
+else Promise.all([0, 1, 2, 3].map(i => new Promise((ok, no) => new Worker(__filename, { workerData: [i, N] }).on('message', ok).on('error', no)))).then(a => { a = a.flat(); const bad = a.filter(x => !x.ok), sum = k => a.reduce((s, x) => s + (x[k] || 0), 0); console.log(a.length, 'online matches,', sum('moves'), 'moves,', sum('sent'), 'messages checked for leaks,', sum('clash'), 'clashes handled,', sum('back'), 'came back after dropping out,', bad.length, 'failed'); bad.slice(0, 5).forEach(b => console.log(' seed', b.seed, b.at)); process.exit(bad.length ? 1 : 0); }).catch(e => { console.error(e); process.exit(1); });

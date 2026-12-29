@@ -78,7 +78,8 @@ function beat() {
 }
 function paint() { const b = document.getElementById('mic'); if (b) { b.hidden = !me; b.textContent = asking ? 'Allow the mic' : on ? 'Mic on' : 'Mic off'; b.setAttribute('aria-pressed', on); b.classList.toggle('live', on); } changed(); }
 window.Voice = {
-  start, stop, people, heard, toggle, hello: () => note(null, { hi: true, mic: on }), again: () => note(null, { mic: on }), get on() { return on; }, get asking() { return asking; }, set changed(f) { changed = f; },
+  start, stop, people, heard, toggle, hello: () => note(null, { hi: true, mic: on }), again() { for (const p of peers.values()) if (p.pc?.connectionState === 'connected') note(p.id, { mic: on }); else { drop(p); p.tries = 0; p.bad = false; note(p.id, { hi: true, mic: on }); } }, // after a dropped connection: keep calls that survived, redo the rest
+   get on() { return on; }, get asking() { return asking; }, set changed(f) { changed = f; },
   quiet(id) { const p = peers.get(id); if (p) { p.quiet = !p.quiet; hush(p); paint(); } }, look(id) { const p = peers.get(id); return p && { mic: p.mic, talking: !!p.talking, quiet: p.quiet, bad: p.bad, up: !!p.up, lvl: p.lvl }; },
 };
 }

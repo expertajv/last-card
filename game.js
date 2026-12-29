@@ -190,7 +190,7 @@ async function netPump() {
   }
   if (net !== me || my !== run) return; me.pumping = false; me.shownAt = performance.now(); busy = false; if ($('menu').hidden) next();
 }
-function netGone(m) { m.people.forEach((x, p) => { const a = p && bot(p); if (a) { a.tag.classList.toggle('away', x.gone); a.tag.title = x.gone ? 'Left. The computer is playing' : x.bot ? 'Computer player' : ''; } }); }
+function netGone(m) { m.people.forEach((x, p) => { const a = p && bot(p); if (a) { a.tag.classList.toggle('away', x.gone); a.tag.title = x.gone ? 'Away. The computer is playing' : x.bot ? 'Computer player' : ''; } }); }
 function netPush(m) { if (!net || !m || m.id !== net.id || m.code !== net.code || m.v <= net.v || net.q.some(x => x.v === m.v)) return; net.q.push({ ...m, at: performance.now() }); net.q.sort((a, b) => a.v - b.v); netPump(); }
 async function netAsk(op, more) { const me = net; const m = await me.send(op, more); if (net === me && m?.game) netPush(m.game); return m; }
 async function netAct(a) {
@@ -292,5 +292,5 @@ async function start(d) {
   $('load').remove(); if (d && d.G) begin(d.G, d.cast || opt.cast); else menu(); isUp();
 }
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ G: G && $('menu').hidden ? G : null, cast: sat.split(',') })); hot?.ready ? hot.ready(start) : start(hot?.data);
-window.LastCard = { online: { loaded, toast, actor(id) { const p = net?.last ? net.last.people.findIndex(x => x.id === id) : -1; return p > 0 ? bot(p) : null; }, start: netStart, push: netPush, end() { if (net) { netEnd(); idle().then(menu); } }, get on() { return net; }, nudge() { if (net?.last && !busy) { net.last.wait = 2600; net.last.at = performance.now(); netWait(); } } }, get G() { return G; }, act, begin, get busy() { return busy; }, opt };
+window.LastCard = { online: { loaded, toast, present(seats) { const m = net?.last; if (!m) return; m.people.forEach(x => { if (x.id) x.gone = !seats.some(s => s.player === x.id && !s.away); }); netGone(m); }, get newest() { return net ? Math.max(net.v, ...net.q.map(m => m.v)) : 0; }, actor(id) { const p = net?.last ? net.last.people.findIndex(x => x.id === id) : -1; return p > 0 ? bot(p) : null; }, start: netStart, push: netPush, end() { if (net) { netEnd(); idle().then(menu); } }, get on() { return net; }, nudge() { if (net?.last && !busy) { net.last.wait = 2600; net.last.at = performance.now(); netWait(); } } }, get G() { return G; }, act, begin, get busy() { return busy; }, opt };
 }

@@ -225,7 +225,7 @@ function makeTable(Rules, random) {
   const LOOKS = { maya: 'Maya', dev: 'Dev', elena: 'Elena', arthur: 'Arthur', valentina: 'Valentina', marcus: 'Marcus', zara: 'Zara', theo: 'Theo', sofia: 'Sofia', nina: 'Nina', clara: 'Clara' };
   const fail = m => { throw Object.assign(new Error(m), { said: true }); };
   const COST = { deal: 5000, play: 1000, draw: 900, swap: 1200, shuffle: 600, skip: 500, win: 2000 }; // roughly how long each takes to watch
-  const here = (room, G, p) => !!G.people[p].id && room.seats.some(s => s.player === G.people[p].id);
+  const here = (room, G, p) => !!G.people[p].id && room.seats.some(s => s.player === G.people[p].id && !s.away); // sitting here, and their game is still answering
 
   // how long until the computer may step in
   function patience(room, G, ev) {
@@ -251,7 +251,7 @@ function makeTable(Rules, random) {
   }
 
   function start(room, uid, fill) {
-    if (room.host !== uid) fail('Only the host can deal'); const P = [...room.seats].sort((a, b) => a.seat - b.seat).map(s => ({ id: s.player, name: s.name, look: s.look }));
+    if (room.host !== uid && !room.seats.find(s => s.player === room.host)?.away) fail('Only the host can deal'); const P = [...room.seats].sort((a, b) => a.seat - b.seat).map(s => ({ id: s.player, name: s.name, look: s.look }));
     const free = Object.keys(LOOKS).filter(k => !P.some(x => x.look === k)); if (fill) while (P.length < room.size) { const k = free.shift(); P.push({ id: null, look: k, name: LOOKS[k] }); }
     if (P.length < 2) fail('You need at least one more player'); const G = Rules.create(P.length, room.opts, 0);
     G.people = P; G.id = Math.floor(random() * 2 ** 48).toString(36); return [G, [{ t: 'deal' }]];
@@ -274,15 +274,16 @@ function makeTable(Rules, random) {
   return async function handle(db, uid, q) {
     const code = String(q?.code || '').toUpperCase(); if (!/^[A-Z2-9]{5}$/.test(code)) fail('No table has that code');
     for (let go = 0; go < 5; go++) { // if somebody else moved at the same moment, look again and retry
-      const { room, game } = await db.load(code); if (!room) fail('That table has closed'); if (!room.seats.some(s => s.player === uid)) fail('You are not at this table');
+      const { room, game } = await db.load(code); if (!room) fail('That table has closed'); if (!room.seats.some(s => s.player === uid)) fail('You are not at this table'); room.seats.find(s => s.player === uid).away = false; // whoever is asking is clearly here
       let G = game?.state, v = game?.v || 0, ev = null; const live = !!G && room.status === 'playing', me = live ? G.people.findIndex(x => x.id === uid) : -1;
-      const now = () => { const m = message(room, G, v, [], me, Math.max(0, game.wait - game.since)); m.game.snap = true; return m; }; // the whole table as it stands, with nothing to animate
+      const calm = () => G.phase === 'play' && room.seats.find(s => s.player === G.people[G.turn].id && !s.away)?.fresh || 0; // somebody who just came back gets time to look before the computer steps in
+      const now = () => { const m = message(room, G, v, [], me, Math.max(0, game.wait - game.since, calm())); m.game.snap = true; return m; }; // the whole table as it stands, with nothing to animate
       if (q.op === 'start') { if (live) fail('The game has already started'); [G, ev] = start(room, uid, q.fill !== false); }
       else {
         if (!live) { if (q.op === 'sync') return { game: null }; fail('No game is running here'); } if (me < 0) fail('You are not in this game');
         if (q.op === 'sync') return now();
         if (q.op === 'tick') {
-          const early = game.wait - game.since, gone = G.phase === 'play' && !here(room, G, G.turn) && game.since > 2500; if (q.v !== v || (early > 0 && !gone)) return now();
+          const early = game.wait - game.since, gone = G.phase === 'play' && !here(room, G, G.turn) && game.since > 2500; if (q.v !== v || calm() > 0 || (early > 0 && !gone)) return now();
           ev = tick(room, G, game.since); if (!ev) return now();
         } else if (q.op === 'act') {
           const a = q.a || {}, t = ['play', 'draw', 'pass', 'call', 'catch', 'next'].includes(a.t) ? a.t : fail('Unknown move'), m = { t, p: me };

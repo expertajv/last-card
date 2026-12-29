@@ -15,7 +15,7 @@ A realistic 3D colour-and-number card game at a round table, played in the brows
 | `cafe.js` | the café music (made in the page), everyone's lines, and their English and Hindi voices (recorded with Kokoro; `source/voice/record.mjs` makes them again) |
 | `check.js` | `node check.js` plays thousands of bot games and checks the rules |
 | `check-flow.js` | `node check-flow.js` plays whole matches through `game.js` and fails if one gets stuck |
-| `online.js` | Playing with friends (beta): accounts, tables and invite links |
+| `online.js` | Playing with friends (beta): accounts, tables, invite links, and coming back after losing connection |
 | `voice.js` | Talking at an online table: voices go straight between the players' browsers and move their characters' lips |
 | `server/` | The online table: the database setup (`.sql`) and the server that deals and checks every move. `node server/build.js` packs it with `rules.js` into `function.js`, a Supabase Edge Function named `table` |
 | `check-online.js` | `node check-online.js` plays simulated online matches and checks that nobody is sent another player's cards |
@@ -24,7 +24,7 @@ A realistic 3D colour-and-number card game at a round table, played in the brows
 
 ## Next
 
-Smoother reconnecting when somebody drops out, and a free relay for networks that block direct calls.
+A free relay for voices on networks that block direct calls, and a way to reset a forgotten password.
 
 ## Credits
 
