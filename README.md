@@ -1,6 +1,6 @@
 # Last Card
 
-A realistic 3D colour-and-number card game at a round table, played in the browser against one to five lifelike opponents, picked from a cast of eleven.
+A realistic 3D colour-and-number card game at a round table, played in the browser against one to five lifelike opponents, picked from a cast of eleven, or online with friends (beta).
 
 **Play:** double-click `Start.command` on a Mac, or run `python3 serve.py` and open http://localhost:8123. It needs internet for three.js and the fonts.
 
@@ -15,12 +15,15 @@ A realistic 3D colour-and-number card game at a round table, played in the brows
 | `cafe.js` | the café music (made in the page), everyone's lines, and their English and Hindi voices (recorded with Kokoro; `source/voice/record.mjs` makes them again) |
 | `check.js` | `node check.js` plays thousands of bot games and checks the rules |
 | `check-flow.js` | `node check-flow.js` plays whole matches through `game.js` and fails if one gets stuck |
+| `online.js` | Playing with friends (beta): accounts, tables and invite links |
+| `server/` | The online table: the database setup (`.sql`) and the server that deals and checks every move. `node server/build.js` packs it with `rules.js` into `function.js`, a Supabase Edge Function named `table` |
+| `check-online.js` | `node check-online.js` plays simulated online matches and checks that nobody is sent another player's cards |
 | `assets/` | Converted models, motion and textures |
 | `source/` | Scripts that download and convert the originals (the originals are not in the repository) |
 
 ## Next
 
-Multiplayer.
+Voice chat at the online table, with each player's voice coming from their character.
 
 ## Credits
 

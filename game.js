@@ -21,7 +21,9 @@ const snd = { play() { swish(0, 1900, .22); note(150, .03, .09, .2, 'sine'); }, 
 const bot = p => S.seats[p]?.a, name = p => p ? bot(p).c.name : 'You';
 const label = id => { const k = CARDS[id], v = { skip: 'skip', rev: 'reverse', wild: 'wild', '+4': 'wild +4' }[k.v] || k.v; return k.c < 4 ? COLORS[k.c] + ' ' + v : v; };
 let toastT; function toast(t, ms = 1100) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), ms); }
+let net = null; // set while playing online: { send, v, id, q, code, rank }
 function speak(p, k, chance = 1, fill) {
+  if (net) return; // real people do the talking online
   const a = bot(p); if (!a || Math.random() > chance || (Cafe.talking && !Cafe.FIRST.has(k))) return; const s = Cafe.line(a.c.key, k, fill); if (!s) return;
   if (a.sex === 'f' && !a.locked && Math.random() < .6) { a.look.copy(S.camHome); a.tease(Math.random() < .4); }
   const hide = ms => { clearTimeout(a.bt); a.bt = setTimeout(() => a.bub.classList.remove('on'), ms); }, len = .35 + s.length * .055; let spoken = 0;
@@ -35,9 +37,9 @@ function fan(p) { const h = shown.hands[p]; if (!p) { S.setHand(h); return; } h.
 function tags() { for (let p = 1; p < S.n; p++) { const a = bot(p), n = shown ? shown.hands[p].length : 0; a.cnt.textContent = n; a.cnt.hidden = !shown; a.tag.classList.toggle('low', n === 1); a.tag.classList.toggle('on', !!shown && shown.turn === p); } }
 let sat = ''; const crew = (n, c) => S.team ? S.team(n, c).map(k => S.CAST[k].key) : [n]; // who is, and who should be, at the table
 async function seats(n, cast = opt.cast) {
-  const want = crew(n, cast); sat = ''; $('tags').innerHTML = ''; if (!await S.setPlayers(n, cast)) return false; sat = want.join();
+  const want = cast[0]?.look ? cast.map(x => x.look + x.name) : crew(n, cast); sat = ''; $('tags').innerHTML = ''; if (!await S.setPlayers(n, cast)) return false; sat = want.join();
   for (let p = 1; p < n; p++) { const a = bot(p); a.tag = document.createElement('div'); a.tag.className = 'tag'; a.tag.append(a.c.name); a.cnt = document.createElement('b'); a.tag.append(a.cnt); a.bub = document.createElement('div'); a.bub.className = 'bub';  $('tags').append(a.tag, a.bub); }
-  Cafe.people(S.seats.slice(1).map(x => x.a.c.key)); S.focusT = 0; tags(); band(); return true;
+  Cafe.people(net ? [] : S.seats.slice(1).map(x => x.a.c.key)); S.focusT = 0; tags(); band(); return true;
 }
 const aside = on => { const m = $('menu').getBoundingClientRect(), x = on && S.w > S.h * .8 && S.w > 700 ? m.right / 2 : 0; if (x !== (S.shiftX || 0)) { S.shiftX = x; S.resize(); band(); } };
 const band = () => document.documentElement.style.setProperty('--band', S.handBand + (S.h < 520 ? 0 : 12) + 'px');
@@ -92,7 +94,8 @@ async function show(ev, my) {
       toast(ev.who < 0 ? 'Every hand moves along!' : ev.p && ev.who ? name(ev.p) + ' swaps with ' + name(ev.who) : ev.p ? name(ev.p) + ' takes your hand!' : 'You swap with ' + name(ev.who), 1300); snd.rev();
       shown.hands = G.hands.map((h, p) => p ? h.slice() : order(h)); shown.hands.forEach((h, p) => { h.forEach((id, i) => S.send(id, p ? 'bot' : 'hand', { to: { p }, dur: .9, arc: .16, delay: i * .02 })); fan(p); if (p) S.pickUp(p); }); await wait(950 * t); break;
     }
-    case 'call': snd.call(); if (ev.p) { speak(ev.p, 'call'); S.mood(ev.p, 1); } else toast('Last card!', 900); await wait(260 * t); break;
+    case 'auto': toast(ev.p ? name(ev.p) + ' ran out of time' : 'Time’s up. The computer plays for you', 1500); await wait(500 * t); break;
+    case 'call': snd.call(); if (net && ev.p) toast(name(ev.p) + ': last card!', 1100); if (ev.p) { speak(ev.p, 'call'); S.mood(ev.p, 1); } else toast('Last card!', 900); await wait(260 * t); break;
     case 'caught': toast(ev.p ? 'Caught ' + name(ev.p) + '!' : name(ev.by) + ' caught you!', 1300); if (ev.p) speak(ev.p, 'caught'); if (ev.by) { speak(ev.by, 'gotcha'); S.mood(ev.by, 1); } await wait(500 * t); break;
     case 'turn': turnTo(ev.p); if (!ev.p) snd.turn(); await wait(80); break;
     case 'win': {
@@ -106,6 +109,7 @@ async function show(ev, my) {
 
 /* ---------- playing ---------- */
 async function act(a) {
+  if (net) return netAct(a);
   if (busy || !G) return false; const ev = Rules.apply(G, a); if (!ev) return false;
   timers.forEach(clearTimeout); timers = []; busy = true; const my = run; save(); S.dim = false; sel = -1; S.hover = -1; ui();
   for (const e of ev) { try { await show(e, my); } catch (err) { console.error(err); if (my === run) { restore(); break; } } if (my !== run) return true; } // if a movement fails, set the table straight and play on
@@ -114,6 +118,7 @@ async function act(a) {
 const later = (ms, fn) => { const my = run; timers.push(setTimeout(() => { if (my === run && !busy) fn(); }, ms)); };
 function next() {
   ui(); if (G.phase !== 'play') { result(); return; }
+  if (net) { netWait(); return; }
   const lv = opt.lv, x = G.exposed;
   if (x >= 0) { // somebody may notice a missed call
     const eyes = [...Array(G.n).keys()].filter(p => p && p !== x);
@@ -130,10 +135,10 @@ function next() {
   }
 }
 function ui() {
-  const on = !!G && $('menu').hidden, my = on && !busy && G.phase === 'play' && G.turn === 0, can = my ? Rules.playable(G, 0) : [];
+  const on = !!G && $('menu').hidden, my = on && !busy && !net?.asked && G.phase === 'play' && G.turn === 0, can = my ? Rules.playable(G, 0) : [];
   $('bar').hidden = !on || G.phase !== 'play'; $('open').hidden = !on;
   S.dim = my; S.play = new Set(can); S.deckHot = my && G.drawn < 0 && !can.length;
-  const x = on && !busy ? G.exposed : -1;
+  const x = on && !busy && !net?.asked ? G.exposed : -1;
   $('draw').hidden = !my || G.drawn >= 0; $('draw').textContent = my && G.pending ? 'Take ' + G.pending : 'Draw a card'; $('draw').classList.toggle('hot', my && !can.length);
   $('keep').hidden = !my || G.drawn < 0;
   $('call').hidden = !(x === 0 || (my && G.hands[0].length === 2 && !G.called[0] && can.length));
@@ -147,7 +152,7 @@ function ui() {
   if (say && $('say').textContent !== say) $('say').textContent = say; $('say').hidden = !say;
 }
 function tryPlay(i) {
-  if (!G || busy || asking || G.turn !== 0 || G.phase !== 'play') return; const id = shown.hands[0][i]; if (id === undefined) return;
+  if (!G || busy || net?.asked || asking || G.turn !== 0 || G.phase !== 'play') return; const id = shown.hands[0][i]; if (id === undefined) return;
   if (!Rules.legal(G, id)) { snd.bad(); $('say').textContent = G.drawn >= 0 ? 'Only the card you just drew' : 'That one doesn’t fit'; clearTimeout(tryPlay.t); tryPlay.t = setTimeout(ui, 1300); return; }
   const c = CARDS[id], last = G.hands[0].length === 1, a = { t: 'play', p: 0, id };
   if (c.c === 4 && !last) { asking = a; $('v-color').hidden = false; $('wheel').firstChild.focus({ preventScroll: true }); return; }
@@ -156,9 +161,56 @@ function tryPlay(i) {
 }
 const unask = () => { asking = null; $('v-color').hidden = $('v-who').hidden = true; };
 
+/* ---------- playing online: the server holds the cards, this page only shows what it is told ---------- */
+let blank = 1000; const blanks = n => Array.from({ length: n }, () => blank++); // stand-ins for cards you may not see
+const known = (v, hands) => ({ ...v, hands, deck: { length: v.deck }, open: undefined });
+function netPrep(m) { // work out where every card ends up, and which blanks turn into real cards on the way
+  const v = m.view, H = G.hands.map(h => h.slice()); let dir = G.dir;
+  for (const e of m.ev) {
+    if (e.t === 'deal') v.hands.forEach((h, p) => { H[p] = p ? blanks(7) : v.hands[0].slice(); });
+    if (e.t === 'reverse') dir = e.dir;
+    if (e.t === 'play') { const h = H[e.p]; if (e.p) { const x = h.splice(Math.floor(Math.random() * h.length), 1)[0]; e.ren = [[x, e.id]]; } else h.splice(h.indexOf(e.id), 1); }
+    if (e.t === 'draw') { if (e.p) e.ids = blanks(e.n); H[e.p].push(...e.ids); }
+    if (e.t === 'swap') { const old = H.map(h => h.slice()), to = i => e.who < 0 ? (i + dir + v.n) % v.n : i === e.p ? e.who : i === e.who ? e.p : i; e.ren = []; old.forEach((h, i) => { const j = to(i); if (i === j) return; H[j] = j ? blanks(h.length) : v.hands[0].slice(); h.forEach((id, k) => e.ren.push([id, H[j][k]])); }); }
+    if (e.t === 'win' && v.open) { e.ren = []; H.forEach((h, p) => { if (p) { h.forEach((id, k) => e.ren.push([id, v.open[p][k]])); H[p] = v.open[p].slice(); } }); }
+  }
+  return H.every((h, p) => h.length === (p ? v.hands[p] : v.hands[0].length)) && H[0].every(id => v.hands[0].includes(id)) ? H : null;
+}
+const netFresh = v => known(v, v.hands.map((h, p) => p ? (v.open ? v.open[p].slice() : blanks(h)) : h.slice()));
+async function netPump() {
+  if (!net || net.pumping) return; const me = net, my = run; me.pumping = true; clearTimeout(net.tick);
+  while (net === me && my === run && me.q.length) {
+    if (me.q.length > 3 || (document.hidden && me.q.length > 1)) me.q.splice(0, me.q.length - 1); // too far behind to watch it all: jump to now
+    if (me.v && me.q[0].v > me.v + 1 && !me.q[0].held) { me.q[0].held = true; await wait(400); continue; } // the one before it may still be on its way
+    const m = me.q.shift(), whole = !m.snap && m.v === me.v + 1 && shown && G; if (m.v <= me.v) continue; me.v = m.v; me.last = m; busy = true; S.dim = false; sel = S.hover = -1; if (asking) unask();
+    if (m.ev.some(e => e.t === 'deal')) { $('v-res').hidden = true; $('say').textContent = 'Dealing'; } const H = whole || (!m.snap && m.ev[0]?.t === 'deal') ? (G = G || netFresh(m.view), netPrep(m)) : null;
+    if (H) { G = known(m.view, H); ui(); try { for (const e of m.ev) { if (e.ren) { e.ren.forEach(([a, b]) => S.rename(a, b)); if (e.t !== 'swap') shown.hands = shown.hands.map(h => h.map(id => (e.ren.find(r => r[0] === id) || [0, id])[1])); } await show(e, my); if (my !== run || net !== me) return; } } catch (err) { console.error(err); G = netFresh(m.view); restore(); } }
+    else { G = netFresh(m.view); restore(); if (G.phase !== 'play') S.glowOn = 0; }
+    netGone(m);
+  }
+  if (net !== me || my !== run) return; me.pumping = false; me.shownAt = performance.now(); busy = false; if ($('menu').hidden) next();
+}
+function netGone(m) { m.people.forEach((x, p) => { const a = p && bot(p); if (a) { a.tag.classList.toggle('away', x.gone); a.tag.title = x.gone ? 'Left. The computer is playing' : x.bot ? 'Computer player' : ''; } }); }
+function netPush(m) { if (!net || !m || m.id !== net.id || m.code !== net.code || m.v <= net.v || net.q.some(x => x.v === m.v)) return; net.q.push({ ...m, at: performance.now() }); net.q.sort((a, b) => a.v - b.v); netPump(); }
+async function netAsk(op, more) { const me = net; const m = await me.send(op, more); if (net === me && m?.game) netPush(m.game); return m; }
+async function netAct(a) {
+  if (!net || net.asked || busy || !G) return false; const me = net; me.asked = true; ui();
+  try { const m = await netAsk('act', { a }); if (m?.refused && net === me && !me.q.length) toast('Too late for that', 900); return !m?.refused; } catch (e) { if (net === me) toast(e.message || 'No connection', 1600); return false; } finally { me.asked = false; if (net === me && !busy) ui(); }
+}
+function netWait() { // somebody has to nudge the server when it is the computer's turn; players take it in order, so usually only one does
+  clearTimeout(net.tick); const me = net, m = me.last, left = m.wait - (performance.now() - m.at); me.tick = setTimeout(async () => { if (net !== me) return; if (busy || me.asked) { netWait(); return; } try { const was = me.v, r = await netAsk('tick', { v: me.v }); if (net === me && r?.game && me.v === was && !me.q.length) { m.wait = r.game.wait; m.at = performance.now(); if (!busy) netWait(); } } catch { if (net === me) me.tick = setTimeout(() => { if (net === me && !busy) netWait(); }, 3000); } }, Math.max(350 + Math.random() * 500, left + 60) + m.rank * 2200);
+}
+async function netStart(m, send) { // sit down at an online table
+  run++; timers.forEach(clearTimeout); timers = []; unask(); if (net) clearTimeout(net.tick); Cafe.hush(); const my = run; net = { send, v: 0, id: m.id, code: m.code, q: [], pumping: true }; const me = net;
+  $('v-res').hidden = $('menu').hidden = true; busy = true; G = shown = null; ui(); aside(false); $('bar').hidden = false; $('say').hidden = false; $('say').textContent = 'Sitting down';
+  if (!await seats(m.people.length, m.people.slice(1)) || my !== run) return; S.clear(); S.setDeck(108); me.pumping = false; me.q.push({ ...m, at: performance.now() }); me.q.sort((a, b) => a.v - b.v); netPump();
+}
+function netEnd() { if (!net) return; clearTimeout(net.tick); net = null; run++; G = null; busy = false; sat = ''; $('v-res').hidden = true; S.clear(); }
+
 /* ---------- rounds and menus ---------- */
-const save = () => store.set(KEY, G && G.phase !== 'match' ? { G, lv: opt.lv, cast: sat.split(',') } : null);
+const save = () => net || store.set(KEY, G && G.phase !== 'match' ? { G, lv: opt.lv, cast: sat.split(',') } : null);
 async function begin(state, cast) {
+  if (net) netEnd();
   run++; timers.forEach(clearTimeout); timers = []; unask(); $('v-res').hidden = $('menu').hidden = true; busy = false; aside(false); const my = run;
   if (state) { G = state; if (sat !== crew(G.n, cast).join()) { ui(); if (!await seats(G.n, cast) || my !== run) return; } if (G.phase !== 'play') { restore(); S.glowOn = 0; ui(); result(); return; } restore(); next(); return; }
   if (sat !== crew(opt.n, opt.cast).join() && (!await seats(opt.n) || my !== run)) return; G = Rules.create(opt.n, { stack: opt.stack, until: opt.until, sevenZero: opt.seven, goal: opt.goal }, (Math.random() * 2 ** 31) | 0);
@@ -169,10 +221,12 @@ function result() {
   $('r-t').textContent = over && G.opts.goal ? (w ? name(w) + ' wins the match' : 'You win the match!') : w ? name(w) + ' wins' : 'You win!';
   $('r-p').textContent = `${w ? name(w) + ' scores' : 'You score'} ${G.gain} from the cards left in other hands.` + (over || !G.opts.goal ? '' : ` First to ${G.opts.goal} takes the match.`);
   const rows = [...Array(G.n).keys()].sort((a, b) => G.scores[b] - G.scores[a]);
-  $('r-tb').innerHTML = `<tr><th>Player</th><th>Cards left</th><th>Score</th></tr>` + rows.map(p => `<tr class="${p === w ? 'w' : ''}"><td>${name(p)}</td><td>${left[p]}</td><td>${G.scores[p]}</td></tr>`).join('');
-  $('r-go').textContent = over ? 'Play again' : 'Next round'; $('v-res').hidden = false; $('r-go').focus({ preventScroll: true });
+  $('r-tb').innerHTML = `<tr><th>Player</th><th>Cards left</th><th>Score</th></tr>` + rows.map(p => `<tr class="${p === w ? 'w' : ''}"><td></td><td>${left[p]}</td><td>${G.scores[p]}</td></tr>`).join('');
+  rows.forEach((p, i) => { const c = $('r-tb').querySelectorAll?.('td:first-child')[i]; if (c) c.textContent = name(p); }); // names online are typed by people, so never as HTML
+  $('r-go').textContent = over ? (net ? 'Back to your table' : 'Play again') : 'Next round'; $('v-res').hidden = false; $('r-go').focus({ preventScroll: true });
 }
 function menu() {
+  if (net) { window.Online.open_(); return; }
   run++; Cafe.hush(); timers.forEach(clearTimeout); timers = []; busy = false; unask(); $('v-res').hidden = true; $('menu').hidden = false; const sv = store.get(KEY); $('cont').hidden = !(sv && sv.G); ui(); $('due').hidden = true; S.deckHot = false; if (!shown) S.glowOn = 0; aside(true);
 }
 const seg = (id, k, items) => { $(id).innerHTML = items.map(([v, t]) => `<label><input type="radio" name="${k}" id="${k}-${v}" value="${v}" ${opt[k] === v ? 'checked' : ''}>${t}</label>`).join(''); $(id).onchange = e => { opt[k] = +e.target.value; store.set(OPT, opt); if (k === 'n' && !($('cont').hidden === false && shown)) { G = null; idle(); } else if (k === 'n') { G = null; idle(); } }; };
@@ -207,7 +261,7 @@ $('menu').onsubmit = e => { e.preventDefault(); begin(); };
 $('cont').onclick = () => { const s = store.get(KEY); if (s) { begin(s.G, s.cast || []); } };
 $('open').onclick = menu; $('how').onclick = () => { $('v-how').hidden = false; }; $('h-no').onclick = () => { $('v-how').hidden = true; };
 $('r-menu').onclick = menu;
-$('r-go').onclick = () => { if (G.phase === 'match') { begin(); return; } $('v-res').hidden = true; busy = false; act({ t: 'next' }); };
+$('r-go').onclick = () => { if (net) { if (G.phase === 'match') window.Online.open_(); else netAct({ t: 'next' }); return; } if (G.phase === 'match') { begin(); return; } $('v-res').hidden = true; busy = false; act({ t: 'next' }); };
 const sndUI = () => { $('snd').textContent = opt.sound ? 'Sound on' : 'Sound off'; $('snd').setAttribute('aria-pressed', opt.sound); };
 const heard = () => Cafe.set({ sound: opt.sound, music: opt.music, voice: opt.voice, lang: opt.lang ? 'hi' : 'en' }); heard();
 $('snd').onclick = () => { opt.sound = !opt.sound; store.set(OPT, opt); sndUI(); wake(); heard(); };
@@ -237,5 +291,5 @@ async function start(d) {
   $('load').remove(); if (d && d.G) begin(d.G, d.cast || opt.cast); else menu();
 }
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ G: G && $('menu').hidden ? G : null, cast: sat.split(',') })); hot?.ready ? hot.ready(start) : start(hot?.data);
-window.LastCard = { get G() { return G; }, act, begin, get busy() { return busy; }, opt };
+window.LastCard = { online: { start: netStart, push: netPush, end() { if (net) { netEnd(); idle().then(menu); } }, get on() { return net; }, nudge() { if (net?.last && !busy) { net.last.wait = 2600; net.last.at = performance.now(); netWait(); } } }, get G() { return G; }, act, begin, get busy() { return busy; }, opt };
 }

@@ -1,0 +1,83 @@
+// Playing with friends: accounts, tables, room codes, and the line to the server that holds the cards (server/table.js). Nothing here loads until somebody asks for it.
+{
+const URL_ = 'https://kudppyoejgotrexxyngw.supabase.co', KEY = 'sb_publishable_dcPVBu5HvNgbNQAyxcvXSQ_M7A7jOkx'; // public by design: the database checks every request
+const LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js', SRI = 'sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p';
+const LOOKS = window.Stage.CAST.map(c => [c.key, c.name]), Game = () => window.LastCard.online;
+let db = null, me = null, room = null, line = null, mine = null, box = null, up = false, wanted = '', fill = true;
+const el = (tag, o = {}, ...kids) => { const { on, ...rest } = o, e = Object.assign(document.createElement(tag), rest); if (on) e.onclick = on; e.append(...kids.filter(k => k != null)); return e; };
+const field = (label, o) => { const i = el('input', o); return [el('label', { className: 'fld' }, el('span', { textContent: label }), i), i]; };
+const SAID = { invalid_credentials: 'That email and password don’t match.', user_already_exists: 'There is already an account with that email. Sign in instead.', email_exists: 'There is already an account with that email. Sign in instead.', weak_password: 'That password is too easy to guess. Try a longer one.', email_not_confirmed: 'Open the link in your email first, then sign in.', over_email_send_rate_limit: 'Too many emails were sent just now. Try again in an hour.', over_request_rate_limit: 'Too many tries. Wait a minute.', email_address_invalid: 'That email address doesn’t look right.' };
+const why = e => SAID[e?.code] || (/fetch|network|load failed/i.test(e?.message) ? 'No connection. Check your internet and try again.' : e?.message || 'Something went wrong. Try again.');
+async function connect() {
+  if (db) return; if (!window.supabase) await new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src: LIB, integrity: SRI, crossOrigin: 'anonymous', onload: ok, onerror: () => no(Error('network')) })));
+  db = window.supabase.createClient(URL_, KEY, { auth: { storageKey: 'last-card-account' } });
+}
+const server = async (op, more = {}) => { // one request to the table; it answers with what this player may see
+  const { data, error } = await db.functions.invoke('table', { body: { op, code: room?.code, ...more } }); if (error) { const said = await error.context?.json?.().catch(() => null); throw Error(said?.error || 'No connection to the table. Trying again helps.'); } if (data?.error) throw Error(data.error); return data;
+};
+function heard(m) { // news from the server, or its answer
+  const g = m?.game; if (!g || g.code !== room?.code) return; const on = Game().on; if (on && on.id === g.id) { Game().push(g); return; }
+  if (up) close(false); Game().start(g, server);
+}
+const sync = () => room?.status === 'playing' && server('sync').then(heard).catch(e => console.warn(e));
+const ask = async (fn, args) => { const { data, error } = await db.rpc(fn, args); if (error) throw error; return data; };
+
+/* ---------- the panel ---------- */
+function show(title, ...kids) { const note = el('p', { className: 'note' }); note.setAttribute('role', 'alert'); box.replaceChildren(el('h2', { textContent: title }), ...kids.flat().filter(Boolean), note); box.note = note; box.querySelector('input,button')?.focus({ preventScroll: true }); }
+const tell = (t, good) => { box.note.textContent = t; box.note.classList.toggle('good', !!good); };
+const busy = async (b, f) => { if (b.disabled) return; b.disabled = true; tell(''); try { await f(); } catch (e) { console.warn(e); tell(why(e)); } finally { b.disabled = false; } };
+const btn = (t, f, hot) => { const b = el('button', { type: 'button', textContent: t, className: hot ? 'hot' : '' }); b.onclick = () => busy(b, f); return b; };
+const row = (...b) => el('div', { className: 'row' }, ...b);
+const form = (f, submit, ...kids) => { const b = el('button', { textContent: submit, className: 'hot' }), o = el('form', { className: 'net', onsubmit: e => { e.preventDefault(); busy(b, f); } }, ...kids, b); return o; };
+
+function signView(fresh = true) {
+  const [a, mail] = field('Email', { type: 'email', required: true, autocomplete: 'email' }), [b, pass] = field('Password', { type: 'password', required: true, minLength: 8, autocomplete: fresh ? 'new-password' : 'current-password' });
+  show(fresh ? 'Create your account' : 'Sign in', el('p', { className: 'small', textContent: 'Online play is in beta: it’s new, so expect a few rough edges.' }), wanted && el('p', { textContent: `You’re invited to table ${wanted}.` }), form(async () => {
+    const who = { email: mail.value.trim(), password: pass.value }, { data, error } = fresh ? await db.auth.signUp({ ...who, options: { emailRedirectTo: location.origin + location.pathname } }) : await db.auth.signInWithPassword(who);
+    if (error) throw error; if (!data.session) { tell('Almost there. Open the link we sent to your email, then come back and sign in.', true); return; } await home();
+  }, fresh ? 'Create account' : 'Sign in', a, b), row(btn(fresh ? 'I have an account' : 'I’m new here', () => signView(!fresh)), btn('Back', () => close())));
+}
+function meView() {
+  const [a, nm] = field('Your name at the table', { type: 'text', required: true, maxLength: 16, value: me?.name || '', autocomplete: 'nickname' }); let look = me?.look || 'maya';
+  const seg = el('div', { className: 'seg who' }, ...LOOKS.map(([k, t]) => el('label', {}, el('input', { type: 'radio', name: 'look', value: k, checked: k === look, onchange: () => { look = k; } }), t)));
+  show('Who are you?', form(async () => { if (!nm.value.trim()) throw Error('Pick a name first.'); await ask('save_player', { new_name: nm.value, new_look: look }); await home(); }, 'Save', a, el('fieldset', {}, el('legend', { textContent: 'Your character' }), seg)), row(me ? btn('Back', () => home()) : btn('Sign out', signOut)));
+}
+function startView() {
+  const [a, code] = field('Room code', { type: 'text', required: true, maxLength: 5, autocomplete: 'off', placeholder: 'ABCDE', className: 'code' }), o = window.LastCard.opt; let size = Math.max(2, o.n);
+  const seg = el('div', { className: 'seg' }, ...[2, 3, 4, 5, 6].map(n => el('label', {}, el('input', { type: 'radio', name: 'size', value: n, checked: n === size, onchange: () => { size = n; } }), String(n))));
+  show(`Hello, ${me.name}`, form(() => join(code.value), 'Join a table', a), el('hr'), el('fieldset', {}, el('legend', { textContent: 'Seats at a new table' }), seg), row(btn('Create a table', async () => enter(await ask('make_room', { room_size: size, room_opts: { stack: o.stack, until: o.until, sevenZero: o.seven, goal: o.goal } })), true)),
+    el('p', { className: 'small', textContent: 'It uses the house rules and points from the main menu.' }), row(btn('Character', meView), btn('Sign out', signOut), btn('Back', () => close())));
+}
+function roomView() {
+  const uid = room.uid, link = location.origin + location.pathname + '?table=' + room.code, list = el('ul', { className: 'seats' });
+  for (let i = 0; i < room.size; i++) { const s = room.seats.find(x => x.seat === i); list.append(el('li', { className: s ? 'on' : '' }, el('b', { textContent: s ? s.name : 'Empty chair' }), el('span', { textContent: s ? [LOOKS.find(l => l[0] === s.look)?.[1], s.player === room.host && 'host', s.player === uid && 'you'].filter(Boolean).join(', ') : '' }))); }
+  show('Your table', el('p', { className: 'big codebig', textContent: room.code }), list, row(btn('Copy invite link', async () => { try { await navigator.clipboard.writeText(link); tell('Link copied. Send it to your friends.', true); } catch { tell(link, true); } }, true)),
+    room.status === 'playing' ? row(btn('Back to the game', async () => { if (Game().on) close(false); else heard(await server('sync')); }, true)) : room.host === uid ? el('div', {}, room.seats.length < room.size && el('label', { className: 'sw' }, el('input', { type: 'checkbox', checked: fill, onchange: e => { fill = e.target.checked; } }), el('span', { textContent: 'Fill empty chairs' }), el('i'), el('small', { textContent: 'Computer players take the seats nobody is in' })), row(btn('Deal the cards', async () => heard(await server('start', { fill })), true))) : el('p', { textContent: `Waiting for ${room.seats.find(s => s.player === room.host)?.name || 'the host'} to deal.` }),
+    row(btn('Leave table', async () => { await drop(); await ask('leave_room'); Game().end(); await home(); }), btn('Close', () => { if (Game().on && room.status !== 'playing') Game().end(); close(); })));
+}
+
+/* ---------- account and table ---------- */
+async function drop() { const l = [line, mine]; line = mine = room = null; for (const c of l) if (c) await db.removeChannel(c); }
+async function signOut() { await drop(); Game().end(); if (me?.room) await ask('leave_room').catch(() => {}); await db.auth.signOut({ scope: 'local' }); me = null; signView(false); }
+async function join(code) { const r = await ask('join_room', { room_code: code }); wanted = ''; await enter(r); }
+async function enter(r) {
+  const { data: { session } } = await db.auth.getSession(), uid = session.user.id; if (room?.code !== r.code) await drop(); room = { ...r, uid }; roomView(); if (line) return;
+  await db.realtime.setAuth(); const code = r.code; // it keeps the sign-in fresh by itself
+  mine = db.channel('me:' + uid, { config: { private: true } }).on('broadcast', { event: 'game' }, ({ payload }) => heard(payload)); mine.subscribe(st => { if (st === 'SUBSCRIBED') sync(); }); // your own cards, on a line only you can hear
+  line = db.channel('room:' + code, { config: { private: true } }).on('broadcast', { event: 'room' }, ({ payload }) => { if (room?.code === code && payload.room) { const left = payload.room.seats.length < room.seats.length; room = { ...payload.room, uid }; if (up && box.querySelector('.codebig')) roomView(); if (left && Game().on) Game().nudge(); } });
+  let first = true; line.subscribe(async st => { if (st !== 'SUBSCRIBED') { if (st === 'CHANNEL_ERROR' && up) tell('Live updates dropped. Reconnecting.'); return; } if (first) { first = false; } const now = await ask('join_room', { room_code: code }).catch(() => null); if (now && room?.code === code) { room = { ...now, uid }; if (up && box.querySelector('.codebig')) roomView(); sync(); } }); // catch anything missed while connecting
+}
+async function home() {
+  const { data: { session } } = await db.auth.getSession(); if (!session) { signView(!localStorage.getItem('last-card-seen')); return; } try { localStorage.setItem('last-card-seen', 1); } catch {}
+  me = await ask('my_player'); if (!me) { meView(); return; } const code = wanted || me.room; if (code) { try { await join(code); return; } catch (e) { wanted = ''; startView(); tell(why(e)); return; } } startView();
+}
+async function open() {
+  if (!box) { box = el('div', { className: 'panel' }); const v = el('div', { className: 'veil', id: 'v-net' }, box); document.body.append(v); }
+  box.parentNode.hidden = false; up = true; show('Play with friends (beta)', el('p', { textContent: 'Connecting…' })); try { await connect(); await home(); } catch (e) { console.warn(e); show('Play with friends', row(btn('Try again', open, true), btn('Back', () => close()))); tell(why(e)); }
+}
+function close(back = true) { up = false; box.parentNode.hidden = true; if (back) document.getElementById('net').focus({ preventScroll: true }); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+document.getElementById('net').onclick = open; window.Online = { get open() { return up; }, open_() { if (Game().on && room?.status !== 'playing') Game().end(); if (box && room) { box.parentNode.hidden = false; up = true; roomView(); } else open(); } };
+addEventListener('keydown', e => { if (up) { e.stopImmediatePropagation(); if (e.key === 'Escape') close(); } }, true);
+{ const c = new URLSearchParams(location.search).get('table'); if (/^[a-z2-9]{5}$/i.test(c || '')) { wanted = c.toUpperCase(); history.replaceState(null, '', location.pathname); open(); } }
+}

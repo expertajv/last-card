@@ -128,6 +128,7 @@ const WHO = { 2: [1], 3: [0, 3], 4: [0, 1, 4], 5: [0, 1, 4, 3], 6: [2, 3, 0, 1, 
 const Stage = {
   PAL, HEX, CAST, calm, ready: false, people: {},
   team(n, picked = []) { // who sits down: the people picked, or a good default group
+    if (picked[0]?.look) return picked.map(x => Math.max(0, CAST.findIndex(c => c.key === x.look))); // online: exactly these, even two alike
     const L = [...new Set(picked)].map(k => CAST.findIndex(c => c.key === k)).filter(k => k >= 0).slice(0, n - 1); for (const k of [...WHO[n], ...CAST.keys()]) if (L.length < n - 1 && !L.includes(k)) L.push(k); return picked.length ? L : WHO[n].slice();
   },
   async init(canvas, onLoad = () => {}, need = 4, picked) {
@@ -199,7 +200,7 @@ const Stage = {
     const crew = this.team(n, picked); this.seats.forEach(s => { if (s.a) { s.a.mesh.skeleton.dispose(); this.S.remove(s.a.g); this.S.remove(s.ch); } }); this.n = n; this.seats = [{ th: Math.PI / 2, o: V(0, 0, 1) }]; this.place(); const my = this.token = (this.token || 0) + 1;
     const data = await Promise.all(crew.map(k => this.person(k))); await People.upload(this.R); if (my !== this.token) return false;
     for (const k in this.people) if (!crew.includes(+k)) { const p = this.people[k]; delete this.people[k]; p.then(d => { d.g.dispose(); d.mats.forEach(m => { m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.dispose(); }); }, () => {}); } // whoever left the table leaves the memory too
-    crew.forEach((k, i) => { const s = this.seats[i + 1], a = s.a = new Person(data[i], CAST[k]); s.ch = new T.Group(); const c = mesh(this.chairG, this.chairM, 0, 0, -.02); c.scale.setScalar(1.02); s.ch.add(c, this.patch(.42, 0, 0, .75)); this.S.add(a.g, s.ch); a.look.set(0, 1, .5); });
+    crew.forEach((k, i) => { const s = this.seats[i + 1], a = s.a = new Person(data[i], picked?.[i]?.name ? { ...CAST[k], name: picked[i].name } : CAST[k]); s.ch = new T.Group(); const c = mesh(this.chairG, this.chairM, 0, 0, -.02); c.scale.setScalar(1.02); s.ch.add(c, this.patch(.42, 0, 0, .75)); this.S.add(a.g, s.ch); a.look.set(0, 1, .5); });
     this.place(); this.resize(); return true;
   },
   place() {
@@ -241,10 +242,11 @@ const Stage = {
   /* ---------- cards ---------- */
   card(id) {
     let c = this.cards.get(id); if (c) return c;
-    const m = new T.Mesh(cardGeo(CARDS[id]), new T.MeshStandardMaterial({ map: this.tex, emissiveMap: this.tex, emissive: '#ffffff', emissiveIntensity: 0, roughness: .42, envMapIntensity: .9 })); m.castShadow = m.receiveShadow = true; this.S.add(m);
+    const m = new T.Mesh(cardGeo(CARDS[id] || null), new T.MeshStandardMaterial({ map: this.tex, emissiveMap: this.tex, emissive: '#ffffff', emissiveIntensity: 0, roughness: .42, envMapIntensity: .9 })); m.castShadow = m.receiveShadow = true; this.S.add(m);
     c = { id, m, zone: 'deck', i: 0, n: 1, p: 0, pos: V(0, 0, 0), q: new T.Quaternion(), j: Math.random() - .5, j2: Math.random() - .5, an: null, lift: 0, sh: 1 };
     const s = this.home(c, c.pos, c.q); m.position.copy(c.pos); m.quaternion.copy(c.q); m.scale.setScalar(s); this.cards.set(id, c); return c;
   },
+  rename(a, b) { const c = this.cards.get(a); if (!c || a === b) return; this.drop(b); this.cards.delete(a); c.id = b; c.m.geometry = cardGeo(CARDS[b] || null); this.cards.set(b, c); }, // online, a card you cannot see is a blank until it is shown
   drop(id) { const c = this.cards.get(id); if (c) { this.S.remove(c.m); c.m.material.dispose(); this.cards.delete(id); } },
   clear() { [...this.cards.keys()].forEach(id => this.drop(id)); this.seats.forEach(s => { if (s.a) { s.a.hold = false; s.a.path = null; } }); },
   send(id, zone, o = {}) {

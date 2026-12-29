@@ -11,9 +11,11 @@
   for (let i = 0; i < 4; i++) CARDS.push({ c: 4, v: 'wild' });
   for (let i = 0; i < 4; i++) CARDS.push({ c: 4, v: '+4' });
 
+  let api = {};
   const points = id => { const v = CARDS[id].v; return v === 'wild' || v === '+4' ? 50 : v.length > 1 ? 20 : +v; };
 
   function rnd(s) { // seeded, so a server and a replay agree
+    if (api.random) return api.random(); // online the server supplies real randomness: a seed could be worked out from your own cards
     let t = (s.rng = (s.rng + 0x6D2B79F5) | 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
@@ -206,6 +208,6 @@
     return a;
   }
 
-  const api = { COLORS, CARDS, points, create, apply, legal, playable, view, bot, step, top };
+  api = { COLORS, CARDS, points, create, apply, legal, playable, view, bot, step, top };
   if (typeof module !== 'undefined') module.exports = api; else root.Rules = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
