@@ -85,5 +85,5 @@ function close(back = true) { up = false; box.parentNode.hidden = true; if (back
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 document.getElementById('mic').onclick = () => window.Voice.toggle(); document.getElementById('net').onclick = open; window.Online = { get open() { return up; }, open_() { if (Game().on && room?.status !== 'playing') Game().end(); if (box && room) { box.parentNode.hidden = false; up = true; roomView(); } else open(); } };
 addEventListener('keydown', e => { if (up) { e.stopImmediatePropagation(); if (e.key === 'Escape') close(); } }, true);
-{ const c = new URLSearchParams(location.search).get('table'); if (/^[a-z2-9]{5}$/i.test(c || '')) { wanted = c.toUpperCase(); history.replaceState(null, '', location.pathname); open(); } }
+{ const c = new URLSearchParams(location.search).get('table'); if (/^[a-z2-9]{5}$/i.test(c || '')) { wanted = c.toUpperCase(); history.replaceState(null, '', location.pathname); Game().loaded.then(open); } }
 }

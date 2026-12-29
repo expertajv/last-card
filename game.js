@@ -284,12 +284,13 @@ function labels() {
   for (let p = 1; p < S.n; p++) { const a = bot(p); if (!a?.tag) continue; const q = S.project(a.top()), w = a.tag.offsetWidth, x = Math.min(S.w - w - 6, Math.max(6, q.x - w / 2)), y = Math.max(4, q.y - 34); put(a.tag, x, y); put(a.bub, Math.min(S.w - a.bub.offsetWidth - 6, x + w * .55), y + 40); }
   if (!$('due').hidden) { const q = S.project(new THREE.Vector3(S.pile * .053, .78, -S.pile * .085)); put($('due'), q.x - $('due').offsetWidth / 2, q.y - 34); }
 }
+let isUp; const loaded = new Promise(ok => { isUp = ok; }); // an invite link waits for this, or a quick host could deal before the room exists
 async function start(d) {
   try { if (!window.THREE) throw 0; await S.init(cv, k => { $('l-b').style.width = k * 100 + '%'; }, d && d.G ? d.G.n : opt.n, d && d.cast || opt.cast); } catch (e) { console.error(e); $('l-t').textContent = window.THREE && !e?.file ? 'This browser can’t draw 3D here. Try another browser, or turn on hardware acceleration.' : 'Part of the game didn’t load. Check your connection and reload.'; return; }
   S.setDeck(80); await idle(); sndUI(); S.resize(); band(); let drawn = 0; S.R.setAnimationLoop(now => { if (!$('tags').children.length) return; S.resting = !document.hasFocus() || !!window.Online?.open; if (S.resting && now - drawn < 95) return; drawn = now; S.frame(); labels(); }); // about ten pictures a second when nobody is looking
   addEventListener('resize', () => { S.shiftX = 0; S.resize(); band(); aside(!$('menu').hidden); if (shown) turnTo(shown.turn < 0 ? 0 : shown.turn); });
-  $('load').remove(); if (d && d.G) begin(d.G, d.cast || opt.cast); else menu();
+  $('load').remove(); if (d && d.G) begin(d.G, d.cast || opt.cast); else menu(); isUp();
 }
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ G: G && $('menu').hidden ? G : null, cast: sat.split(',') })); hot?.ready ? hot.ready(start) : start(hot?.data);
-window.LastCard = { online: { toast, actor(id) { const p = net?.last ? net.last.people.findIndex(x => x.id === id) : -1; return p > 0 ? bot(p) : null; }, start: netStart, push: netPush, end() { if (net) { netEnd(); idle().then(menu); } }, get on() { return net; }, nudge() { if (net?.last && !busy) { net.last.wait = 2600; net.last.at = performance.now(); netWait(); } } }, get G() { return G; }, act, begin, get busy() { return busy; }, opt };
+window.LastCard = { online: { loaded, toast, actor(id) { const p = net?.last ? net.last.people.findIndex(x => x.id === id) : -1; return p > 0 ? bot(p) : null; }, start: netStart, push: netPush, end() { if (net) { netEnd(); idle().then(menu); } }, get on() { return net; }, nudge() { if (net?.last && !busy) { net.last.wait = 2600; net.last.at = performance.now(); netWait(); } } }, get G() { return G; }, act, begin, get busy() { return busy; }, opt };
 }
