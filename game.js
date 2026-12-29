@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id), { CARDS, COLORS } = Rules, S = Stag
 const wait = ms => new Promise(r => setTimeout(r, ms)), rand = a => a[Math.floor(Math.random() * a.length)];
 const KEY = 'last-card-v1', OPT = 'last-card-options';
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch {} } };
-let opt = Object.assign({ n: 4, lv: 1, goal: 200, stack: true, until: false, seven: false, sound: true, music: true, voice: true, lang: 1, cast: [] }, store.get(OPT));
+let opt = Object.assign({ n: 4, lv: 1, goal: 200, stack: true, until: false, seven: false, sound: true, music: true, voice: true, lang: 1, place: 0, cast: [] }, store.get(OPT));
 let G = null;          // rules state
 let shown = null;      // what the table shows right now: it trails G while cards are in the air
 let busy = false, run = 0, timers = [], sel = -1, asking = null;
@@ -267,6 +267,7 @@ const heard = () => Cafe.set({ sound: opt.sound, music: opt.music, voice: opt.vo
 $('snd').onclick = () => { opt.sound = !opt.sound; store.set(OPT, opt); sndUI(); wake(); heard(); };
 for (const [id, k] of [['o-music', 'music'], ['o-voice', 'voice']]) { $(id).checked = opt[k]; $(id).onchange = e => { opt[k] = e.target.checked; store.set(OPT, opt); heard(); }; }
 for (const [id, k] of [['o-stack', 'stack'], ['o-until', 'until'], ['o-seven', 'seven']]) { $(id).checked = opt[k]; $(id).onchange = e => { opt[k] = e.target.checked; store.set(OPT, opt); }; }
+if (S.PLACES) { seg('s-place', 'place', S.PLACES.map((p, i) => [i, p.name])); $('s-place').addEventListener('change', async () => { const was = S.where; toast('Moving the table', 1500); try { await S.go(opt.place); } catch (e) { console.warn(e); opt.place = was; store.set(OPT, opt); $('place-' + was).checked = true; toast('That place didn’t load. Check your connection', 2400); } }); }
 seg('s-lang', 'lang', [[0, 'English'], [1, 'हिन्दी']]); $('s-lang').addEventListener('change', heard);
 seg('s-n', 'n', [[2, '1'], [3, '2'], [4, '3'], [5, '4'], [6, '5']]); seg('s-lv', 'lv', [[0, 'Relaxed'], [1, 'Normal'], [2, 'Sharp']]); seg('s-goal', 'goal', [[0, 'One round'], [200, '200 points'], [500, '500 points']]);
 
@@ -286,7 +287,7 @@ function labels() {
 }
 let isUp; const loaded = new Promise(ok => { isUp = ok; }); // an invite link waits for this, or a quick host could deal before the room exists
 async function start(d) {
-  try { if (!window.THREE) throw 0; await S.init(cv, k => { $('l-b').style.width = k * 100 + '%'; }, d && d.G ? d.G.n : opt.n, d && d.cast || opt.cast); } catch (e) { console.error(e); $('l-t').textContent = window.THREE && !e?.file ? 'This browser can’t draw 3D here. Try another browser, or turn on hardware acceleration.' : 'Part of the game didn’t load. Check your connection and reload.'; return; }
+  try { if (!window.THREE) throw 0; await S.init(cv, k => { $('l-b').style.width = k * 100 + '%'; }, d && d.G ? d.G.n : opt.n, d && d.cast || opt.cast, opt.place); } catch (e) { console.error(e); $('l-t').textContent = window.THREE && !e?.file ? 'This browser can’t draw 3D here. Try another browser, or turn on hardware acceleration.' : 'Part of the game didn’t load. Check your connection and reload.'; return; }
   S.setDeck(80); await idle(); sndUI(); S.resize(); band(); let drawn = 0; S.R.setAnimationLoop(now => { if (!$('tags').children.length) return; S.resting = !document.hasFocus() || !!window.Online?.open; if (S.resting && now - drawn < 95) return; drawn = now; S.frame(); labels(); }); // about ten pictures a second when nobody is looking
   addEventListener('resize', () => { S.shiftX = 0; S.resize(); band(); aside(!$('menu').hidden); if (shown) turnTo(shown.turn < 0 ? 0 : shown.turn); });
   $('load').remove(); if (d && d.G) begin(d.G, d.cast || opt.cast); else menu(); isUp();

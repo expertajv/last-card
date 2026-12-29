@@ -125,47 +125,65 @@ const CAST = [
 ];
 const WHO = { 2: [1], 3: [0, 3], 4: [0, 1, 4], 5: [0, 1, 4, 3], 6: [2, 3, 0, 1, 4] };
 
+// where the table stands: a photo all the way round, and the light measured there. turn: which part of the photo is behind the table; h, R: how high the camera was and how far away the walls are
+const PLACES = [
+  { name: 'Lounge', pic: 'room-small.jpg', light: 'room-light.json', turn: 0, h: 1.55, R: 4.4, gain: 1, dim: .9, key: '#fff3e2', keyI: 1.9, from: [1.25, 2.5, 1.5], warm: 5, shade: .42 },
+  { name: 'Parlour', pic: 'place-parlour.jpg', light: 'place-parlour.json', turn: 0, h: 1.5, R: 4.6, gain: 1, dim: .9, key: '#fff0d8', keyI: 1.9, from: [1.25, 2.5, 1.5], warm: 4, shade: .4 },
+  { name: 'Café', pic: 'place-cafe.jpg', light: 'place-cafe.json', turn: .35, h: 1.4, R: 4.6, gain: 1.5, dim: .95, key: '#fff4e6', keyI: 1.7, from: [1.25, 2.5, 1.5], warm: 4, shade: .38 },
+  { name: 'Seaside', pic: 'place-seaside.jpg', light: 'place-seaside.json', turn: .36, h: 1.05, R: 3.4, gain: 1.5, dim: .95, key: '#ffc48a', keyI: 2.3, from: [2.1, 1.7, .5], warm: 2.5, shade: .4 },
+  { name: 'City night', pic: 'place-city.jpg', light: 'place-city.json', turn: .39, h: .7, R: 3.6, gain: .8, dim: .95, key: '#ffd2a0', keyI: 1.3, from: [1.25, 2.5, 1.5], warm: 4, shade: .45 },
+  { name: 'Park', pic: 'place-park.jpg', light: 'place-park.json', turn: .15, h: 1.15, R: 5, gain: 1.05, dim: .95, key: '#fffbe8', keyI: 2, from: [.9, 2.8, .9], warm: 0, shade: .42 },
+];
 const Stage = {
-  PAL, HEX, CAST, calm, ready: false, people: {},
+  PAL, HEX, CAST, PLACES, calm, ready: false, people: {},
   team(n, picked = []) { // who sits down: the people picked, or a good default group
     if (picked[0]?.look) return picked.map(x => Math.max(0, CAST.findIndex(c => c.key === x.look))); // online: exactly these, even two alike
     const L = [...new Set(picked)].map(k => CAST.findIndex(c => c.key === k)).filter(k => k >= 0).slice(0, n - 1); for (const k of [...WHO[n], ...CAST.keys()]) if (L.length < n - 1 && !L.includes(k)) L.push(k); return picked.length ? L : WHO[n].slice();
   },
-  async init(canvas, onLoad = () => {}, need = 4, picked) {
+  async init(canvas, onLoad = () => {}, need = 4, picked, where = 0) {
+    const spot = PLACES[where] || PLACES[0]; this.where = PLACES.indexOf(spot);
     const dir = 'assets/'; let done = 0; const crew = this.team(need, picked), total = 12 + 8 * crew.length, tick = () => onLoad(++done / total), pic = (n, c, f) => People.pic(dir + n, c, 8, f).then(t => (tick(), t));
     const R = this.R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.02;
     const S = this.S = new T.Scene(); this.cam = new T.PerspectiveCamera(40, 1, .04, 30); S.add(this.cam);
     const font = Promise.race([document.fonts.load('80px "Lilita One"'), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
     const get = (n, f) => People.bytes(dir + n).then(b => (tick(), f(b)));
-    const [room, light, chair, cd, cn, ca, felt, feltN, wood, woodN, woodR] = await Promise.all([People.pic(dir + 'room-small.jpg', true, 1).then(t => (tick(), t)), get('room-light.json', b => new Uint8Array(b)), get('chair.json', b => b), pic('chair.jpg', true, false), pic('chair-n.jpg', false, false), pic('chair-arm.jpg', false, false), pic('cloth.jpg', true), pic('cloth-n.jpg'), pic('wood.jpg', true), pic('wood-n.jpg'), pic('wood-r.jpg'), People.loadMoves(dir + 'moves.json').then(tick), ...crew.map(k => this.person(k, tick)), font]);
-    await People.upload(R); this.lights(light); this.room(room); this.furniture({ chair, cd, cn, ca, felt, feltN, wood, woodN, woodR });
+    const [room, light, chair, cd, cn, ca, felt, feltN, wood, woodN, woodR] = await Promise.all([People.pic(dir + spot.pic, true, 1).then(t => (tick(), t)), get(spot.light, b => new Uint8Array(b)), get('chair.json', b => b), pic('chair.jpg', true, false), pic('chair-n.jpg', false, false), pic('chair-arm.jpg', false, false), pic('cloth.jpg', true), pic('cloth-n.jpg'), pic('wood.jpg', true), pic('wood-n.jpg'), pic('wood-r.jpg'), People.loadMoves(dir + 'moves.json').then(tick), ...crew.map(k => this.person(k, tick)), font]);
+    await People.upload(R); this.lights(); this.room(room); this.air(spot, light); this.furniture({ chair, cd, cn, ca, felt, feltN, wood, woodN, woodR });
     this.tex = new T.CanvasTexture(sheet()); this.tex.colorSpace = T.SRGBColorSpace; this.tex.anisotropy = R.capabilities.getMaxAnisotropy();
     this.cards = new Map(); this.seats = []; this.handBase = []; this.hover = -1; this.dim = false; this.play = new Set(); this.color = new T.Color(PAL.cream); this.dir = 1; this.flip = 0; this.spin = 0; this.glowAt = V(0, TOP + .002, 0); this.glowOn = 0;
     this.ray = new T.Raycaster(); this.clock = new T.Clock(); this.t = 0; this.deckN = 80; this.confetti = null; this.ready = true;
   },
   person(k, tick = () => {}) { const c = CAST[k]; return this.people[k] || (this.people[k] = People.loadPerson(c.key, 'assets/', tick, c.sex).catch(e => { delete this.people[k]; throw e; })); },
-  lights(px) {
-    const S = this.S, W = 512, H = 256, f = new Float32Array(W * H * 4); // the lounge's real light, measured by the photographer's camera
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const s = (y * W + x) * 4, d = ((H - 1 - y) * W + x) * 4, e = Math.pow(2, px[s + 3] - 136); for (let c = 0; c < 3; c++) f[d + c] = Math.min(px[s + c] * e, 40); f[d + 3] = 1; }
+  async go(where) { // move the table to another place; the old photo leaves the memory
+    const spot = PLACES[where]; if (!spot || !this.ready) return true; const my = this.move = (this.move || 0) + 1; if (where === this.where) return true; const [map, light] = await Promise.all([People.pic('assets/' + spot.pic, true, 1), People.bytes('assets/' + spot.light)]);
+    await People.upload(this.R); if (my !== this.move) { map.dispose(); return false; } const u = this.roomU, old = u.map.value; u.map.value = map; old.dispose(); this.where = where; this.air(spot, new Uint8Array(light)); return true;
+  },
+  air(o, px) { // the real light of the place, measured by the photographer's camera
+    const S = this.S, W = Math.round(Math.sqrt(px.length / 2)), H = W / 2, f = new Float32Array(W * H * 4), u = this.roomU, by = Math.round(o.turn * W);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const s = (y * W + (x + by) % W) * 4, d = ((H - 1 - y) * W + x) * 4, e = Math.pow(2, px[s + 3] - 136) * o.gain; for (let c = 0; c < 3; c++) f[d + c] = Math.min(px[s + c] * e, 40); f[d + 3] = 1; }
     const t = new T.DataTexture(f, W, H, T.RGBAFormat, T.FloatType); t.mapping = T.EquirectangularReflectionMapping; t.magFilter = t.minFilter = T.LinearFilter; t.needsUpdate = true;
-    const p = new T.PMREMGenerator(this.R); S.environment = p.fromEquirectangular(t).texture; t.dispose();
-    const key = new T.DirectionalLight('#fff3e2', 1.9); key.position.set(1.25, 2.5, 1.5); key.target.position.set(0, TOP, 0); key.castShadow = true; const c = key.shadow.camera; c.left = c.bottom = -1.7; c.right = c.top = 1.7; c.near = .5; c.far = 6; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0004; key.shadow.normalBias = .006; key.shadow.radius = 5; S.add(key, key.target);
-    const warm = new T.SpotLight('#ffd9a0', 5, 5, .62, .9, 2); warm.position.set(-.1, 2.55, -.1); warm.target.position.set(0, TOP, 0); S.add(warm, warm.target);
+    const p = new T.PMREMGenerator(this.R); const was = this.envRT; this.envRT = p.fromEquirectangular(t); S.environment = this.envRT.texture; was?.dispose(); p.dispose(); t.dispose();
+    u.h.value = o.h; u.R.value = o.R; u.turn.value = o.turn; u.dim.value = o.dim; this.keyL.color.set(o.key); this.keyL.intensity = o.keyI; this.keyL.position.set(...o.from); this.warmL.intensity = o.warm; this.shadeM.opacity = o.shade;
+  },
+  lights() {
+    const S = this.S;
+    const key = new T.DirectionalLight('#fff3e2', 1.9); key.position.set(1.25, 2.5, 1.5); key.target.position.set(0, TOP, 0); key.castShadow = true; const c = key.shadow.camera; c.left = c.bottom = -1.7; c.right = c.top = 1.7; c.near = .5; c.far = 6; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0004; key.shadow.normalBias = .006; key.shadow.radius = 5; S.add(key, key.target); this.keyL = key;
+    const warm = new T.SpotLight('#ffd9a0', 5, 5, .62, .9, 2); warm.position.set(-.1, 2.55, -.1); warm.target.position.set(0, TOP, 0); S.add(warm, warm.target); this.warmL = warm;
   },
   room(map) { // the photo is projected onto a floor and walls, so it shifts correctly as the camera moves
-    
-    const m = new T.Mesh(new T.SphereGeometry(12, 48, 32), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { map: { value: map }, h: { value: 1.55 }, R: { value: 4.4 } },
+    this.roomU = { map: { value: map }, h: { value: 1.55 }, R: { value: 4.4 }, turn: { value: 0 }, dim: { value: .9 } };
+    const m = new T.Mesh(new T.SphereGeometry(12, 48, 32), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: this.roomU,
       vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position,1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; gl_Position.z = gl_Position.w * .99999; }',
-      fragmentShader: `uniform sampler2D map; uniform float h, R; varying vec3 w;
+      fragmentShader: `uniform sampler2D map; uniform float h, R, turn, dim; varying vec3 w;
       void main(){ vec3 c = cameraPosition, d = normalize(w - c), C = vec3(0., h, 0.); float r2 = R*R + h*h; vec3 p; float t = d.y < 0. ? -c.y / d.y : -1.; p = c + d*t;
         if (t < 0. || dot(p.xz,p.xz) > R*R) { vec3 o = c - C; float b = dot(o,d); t = -b + sqrt(max(b*b - dot(o,o) + r2, 0.)); p = c + d*t; }
-        vec3 q = normalize(p - C); vec2 uv = vec2(atan(q.z, q.x) / 6.2831853 + .5, asin(clamp(q.y,-1.,1.)) / 3.14159265 + .5);
+        vec3 q = normalize(p - C); vec2 uv = vec2(fract(atan(q.z, q.x) / 6.2831853 + .5 + turn), asin(clamp(q.y,-1.,1.)) / 3.14159265 + .5);
         vec2 dx = dFdx(uv), dy = dFdy(uv); dx.x -= floor(dx.x + .5); dy.x -= floor(dy.x + .5);
-        vec3 k = textureGrad(map, uv, dx * 1.6, dy * 1.6).rgb; gl_FragColor = vec4(k * .9, 1.);
+        vec3 k = textureGrad(map, uv, dx * 1.6, dy * 1.6).rgb; gl_FragColor = vec4(k * dim, 1.);
         #include <colorspace_fragment>
       }` })); m.renderOrder = 10; m.frustumCulled = false; this.S.add(m);
-    const sh = new T.Mesh(new T.CircleGeometry(3, 48), new T.ShadowMaterial({ opacity: .42, color: '#1a0d06' })); sh.rotation.x = -Math.PI / 2; sh.position.y = .002; sh.receiveShadow = true; this.S.add(sh);
+    const sh = new T.Mesh(new T.CircleGeometry(3, 48), this.shadeM = new T.ShadowMaterial({ opacity: .42, color: '#1a0d06' })); sh.rotation.x = -Math.PI / 2; sh.position.y = .002; sh.receiveShadow = true; this.S.add(sh);
     this.aoTex = glowTex([[0, 'rgba(16,8,4,.72)'], [.5, 'rgba(16,8,4,.4)'], [1, 'rgba(16,8,4,0)']]);
     this.S.add(this.patch(1.5, 0, 0, .8));
   },

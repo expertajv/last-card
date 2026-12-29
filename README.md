@@ -1,6 +1,6 @@
 # Last Card
 
-A realistic 3D colour-and-number card game at a round table, played in the browser against one to five lifelike opponents, picked from a cast of eleven, or online with friends (beta).
+A realistic 3D colour-and-number card game at a round table, played in the browser against one to five lifelike opponents, in one of six real places, picked from a cast of eleven, or online with friends (beta).
 
 **Play:** double-click `Start.command` on a Mac, or run `python3 serve.py` and open http://localhost:8123. It needs internet for three.js and the fonts.
 
@@ -20,6 +20,7 @@ A realistic 3D colour-and-number card game at a round table, played in the brows
 | `server/` | The online table: the database setup (`.sql`) and the server that deals and checks every move. `node server/build.js` packs it with `rules.js` into `function.js`, a Supabase Edge Function named `table` |
 | `check-online.js` | `node check-online.js` plays simulated online matches and checks that nobody is sent another player's cards |
 | `assets/` | Converted models, motion and textures |
+| `source/tools/place.mjs` | Turns a Poly Haven panorama into a new place for the table; list it in `PLACES` in `scene.js` |
 | `source/` | Scripts that download and convert the originals (the originals are not in the repository) |
 
 ## Next
